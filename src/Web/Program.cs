@@ -1,27 +1,46 @@
+using System.Text.Json.Serialization;
+using LlmRag.Core.Data;
+using LlmRag.Core.Rag;
+using LlmRag.Web.Api;
 using LlmRag.Web.Components;
+using LlmRag.Web.Infrastructure;
+using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
-builder.Services.AddRazorComponents()
-    .AddInteractiveServerComponents();
+builder.Services.AddRazorComponents().AddInteractiveServerComponents();
+
+// API 的 JSON：列舉以字串輸出（例如 "Created"）
+builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+
+// 資料庫：連線字串在「第一次使用時」才讀取，讓測試與 Docker 的環境變數都能覆寫
+builder.Services.AddDbContextFactory<AppDbContext>((sp, options) =>
+    options.UseLlmRagPostgres(sp.GetRequiredService<IConfiguration>().GetConnectionString("Default")
+        ?? throw new InvalidOperationException("缺少連線字串 ConnectionStrings:Default")));
+
+builder.Services.AddOllama();
+builder.Services.AddScoped<DocumentService>();
+builder.Services.AddScoped<SearchService>();
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
+await DatabaseInitializer.InitializeAsync(app.Services.CreateScope().ServiceProvider, app.Logger);
+
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Error", createScopeForErrors: true);
-    // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
-    app.UseHsts();
 }
-app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
-app.UseHttpsRedirection();
+// 只有網頁（非 /api）的 404 才轉到 not-found 頁面；API 要保持原本的狀態碼與方法
+app.UseWhen(ctx => !ctx.Request.Path.StartsWithSegments("/api"),
+    branch => branch.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true));
 
 app.UseAntiforgery();
 
 app.MapStaticAssets();
-app.MapRazorComponents<App>()
-    .AddInteractiveServerRenderMode();
+app.MapDocumentsApi();
+app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 
 app.Run();
+
+// 讓測試專案可以用 WebApplicationFactory<Program>
+public partial class Program;
