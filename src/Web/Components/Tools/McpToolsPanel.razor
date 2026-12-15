@@ -1,0 +1,90 @@
+@inject IMcpToolProvider Mcp
+@inject SearchService Search
+
+<div class="panel-header">
+    <div>
+        <MudText Typo="Typo.h6" Class="panel-title">MCP 工具</MudText>
+        <MudText Typo="Typo.caption" Class="muted">@Summary</MudText>
+    </div>
+    <MudTooltip Text="重新連線並更新清單">
+        <MudIconButton Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" OnClick="LoadAsync" Disabled="_loading"
+                       aria-label="重新連線 MCP Server 並更新工具清單" />
+    </MudTooltip>
+</div>
+
+<div class="panel-body">
+    @if (_loading && _mcpTools.Count == 0)
+    {
+        <MudProgressLinear Indeterminate="true" />
+    }
+    else if (_error is not null)
+    {
+        <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mb-3">
+            MCP Server 暫時不可用：@_error。聊天仍可使用下方的內建工具。
+        </MudAlert>
+    }
+
+    <h3 class="tool-group-title">
+        MCP Server
+        <span class="muted">（子行程 · stdio，透過遠端 Web API 取資料）</span>
+    </h3>
+    @if (_mcpTools.Count == 0 && !_loading)
+    {
+        <div class="muted tool-empty">目前沒有可用的 MCP 工具。</div>
+    }
+    <ul class="tool-list" aria-label="MCP 工具清單">
+        @foreach (var tool in _mcpTools)
+        {
+            <ToolInfoCard Tool="tool" />
+        }
+    </ul>
+
+    <h3 class="tool-group-title">
+        內建工具
+        <span class="muted">（在 Web 應用程式內執行）</span>
+    </h3>
+    <ul class="tool-list" aria-label="內建工具清單">
+        @foreach (var tool in _builtInTools)
+        {
+            <ToolInfoCard Tool="tool" />
+        }
+    </ul>
+</div>
+
+@code {
+    private IReadOnlyList<ToolInfo> _mcpTools = [];
+    private IReadOnlyList<ToolInfo> _builtInTools = [];
+    private string? _error;
+    private bool _loading = true;
+
+    private string Summary => _loading ? "連線中…"
+        : _error is not null ? "未連線"
+        : $"已連線 · {_mcpTools.Count} 個工具";
+
+    protected override async Task OnInitializedAsync()
+    {
+        // 聊天實際交給模型的內建工具；這裡只是取它的說明與參數，不會執行
+        _builtInTools = [ToolCatalog.Describe(KnowledgeTool.Create(Search, _ => { }))];
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            var tools = await Mcp.GetToolsAsync();   // 子行程已結束或之前失敗時，這裡會重新啟動
+            _mcpTools = tools.Select(ToolCatalog.Describe).OrderBy(t => t.Name, StringComparer.Ordinal).ToList();
+            _error = Mcp.LastError;
+        }
+        catch (Exception ex)
+        {
+            _mcpTools = [];
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+}

@@ -1,0 +1,51 @@
+<li class="tool-info">
+    <div class="tool-info-head">
+        <span class="tool-info-title">@ToolNames.Display(Tool.Name)</span>
+        <code class="tool-info-name">@Tool.Name</code>
+    </div>
+    @if (Tool.Description.Length > 0)
+    {
+        <p class="tool-info-desc">@Tool.Description</p>
+    }
+    @if (ToolNames.Backend(Tool.Name) is { } backend)
+    {
+        <div class="tool-info-backend muted">
+            <MudIcon Icon="@Icons.Material.Outlined.CallMade" Size="Size.Small" />
+            <span>@backend</span>
+        </div>
+    }
+
+    @if (Tool.Parameters.Count == 0)
+    {
+        <div class="muted tool-info-noparams">不需要參數</div>
+    }
+    else
+    {
+        <table class="tool-params">
+            <caption class="sr-only">@Tool.Name 的參數</caption>
+            <thead>
+                <tr><th scope="col">參數</th><th scope="col">型別</th><th scope="col">說明</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var p in Tool.Parameters)
+                {
+                    <tr>
+                        <td>
+                            <code>@p.Name</code>
+                            @if (p.Required)
+                            {
+                                <span class="required" title="必填">必填</span>
+                            }
+                        </td>
+                        <td class="muted">@p.Type</td>
+                        <td>@(p.Description ?? "—")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</li>
+
+@code {
+    [Parameter, EditorRequired] public ToolInfo Tool { get; set; } = default!;
+}

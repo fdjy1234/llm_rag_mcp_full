@@ -31,7 +31,7 @@
                 <MudTooltip Text="@McpTooltip">
                     <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@McpColor" OnClick="RefreshStatusAsync"
                              Icon="@(_status.McpError is null ? Icons.Material.Filled.CheckCircle : Icons.Material.Filled.ErrorOutline)">
-                        MCP @(_status.McpError is null ? $"· {_status.McpToolCount} 個工具" : "")
+                        MCP<span class="chip-extra">@(_status.McpError is null ? $" · {_status.McpToolCount} 個工具" : "")</span>
                     </MudChip>
                 </MudTooltip>
             }

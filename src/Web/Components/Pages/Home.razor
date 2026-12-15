@@ -2,21 +2,53 @@
 
 <PageTitle>本機 AI 知識助理</PageTitle>
 
+@* 手機：頂端三個頁籤，一次顯示一個面板 *@
 <div class="mobile-tabs" role="tablist" aria-label="切換畫面">
-    <button type="button" role="tab" aria-selected="@(_tab == "chat")" class="@(_tab == "chat" ? "is-active" : "")" @onclick='() => _tab = "chat"'>聊天</button>
-    <button type="button" role="tab" aria-selected="@(_tab == "library")" class="@(_tab == "library" ? "is-active" : "")" @onclick='() => _tab = "library"'>知識庫</button>
+    <button type="button" role="tab" aria-selected="@(_showChat)" class="@(_showChat ? "is-active" : "")"
+            @onclick="() => _showChat = true">聊天</button>
+    <button type="button" role="tab" aria-selected="@(!_showChat && _left == Left.Library)" class="@(!_showChat && _left == Left.Library ? "is-active" : "")"
+            @onclick="() => ShowLeft(Left.Library)">知識庫</button>
+    <button type="button" role="tab" aria-selected="@(!_showChat && _left == Left.Tools)" class="@(!_showChat && _left == Left.Tools ? "is-active" : "")"
+            @onclick="() => ShowLeft(Left.Tools)">MCP 工具</button>
 </div>
 
 <div class="workspace">
-    <section class="panel panel-library @(_tab == "library" ? "is-active" : "")" aria-label="知識庫">
-        <DocumentPanel />
+    <section class="panel panel-left @(!_showChat ? "is-active" : "")" aria-label="@(_left == Left.Library ? "知識庫" : "MCP 工具")">
+        @* 寬螢幕：左欄內的頁籤（手機版用上面的頁籤，這排隱藏） *@
+        <div class="panel-tabs" role="tablist" aria-label="左側面板">
+            <button type="button" role="tab" id="tab-library" aria-controls="pane-library" aria-selected="@(_left == Left.Library)"
+                    class="@(_left == Left.Library ? "is-active" : "")" @onclick="() => _left = Left.Library">
+                <MudIcon Icon="@Icons.Material.Outlined.FolderOpen" Size="Size.Small" /> 知識庫
+            </button>
+            <button type="button" role="tab" id="tab-tools" aria-controls="pane-tools" aria-selected="@(_left == Left.Tools)"
+                    class="@(_left == Left.Tools ? "is-active" : "")" @onclick="() => _left = Left.Tools">
+                <MudIcon Icon="@Icons.Material.Outlined.Extension" Size="Size.Small" /> MCP 工具
+            </button>
+        </div>
+
+        @* 兩個面板都一直存在、只切換顯示：切頁籤時不會中斷正在上傳的檔案 *@
+        <div id="pane-library" role="tabpanel" aria-labelledby="tab-library" class="tab-pane" hidden="@(_left != Left.Library)">
+            <DocumentPanel />
+        </div>
+        <div id="pane-tools" role="tabpanel" aria-labelledby="tab-tools" class="tab-pane" hidden="@(_left != Left.Tools)">
+            <McpToolsPanel />
+        </div>
     </section>
-    <section class="panel panel-chat @(_tab == "chat" ? "is-active" : "")" aria-label="聊天">
+    <section class="panel panel-chat @(_showChat ? "is-active" : "")" aria-label="聊天">
         <ChatPanel />
     </section>
 </div>
 
 @code {
-    // 窄螢幕（手機）一次只顯示一個面板；寬螢幕兩個並排，這個值不影響
-    private string _tab = "chat";
+    private enum Left { Library, Tools }
+
+    // 窄螢幕（手機）一次只顯示一個面板；寬螢幕聊天一直顯示，_showChat 不影響
+    private bool _showChat = true;
+    private Left _left = Left.Library;
+
+    private void ShowLeft(Left left)
+    {
+        _left = left;
+        _showChat = false;
+    }
 }

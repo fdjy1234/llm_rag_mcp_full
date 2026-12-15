@@ -38,4 +38,16 @@ public static class ToolNames
         "get_current_time" => "取得時間（MCP）",
         _ => name,
     };
+
+    /// <summary>工具背後實際呼叫的地方（讓人看得出 MCP Server 是透過遠端 Web API 取得資料）。</summary>
+    public static string? Backend(string name) => name switch
+    {
+        "search_knowledge" => "直接查詢資料庫（向量 + 關鍵字）",
+        "list_documents" => "GET /api/documents",
+        "read_document" => "GET /api/documents/{id}",
+        "search_documents" => "GET /api/search",
+        "get_weather" => "Open-Meteo 地理編碼 + 天氣 API",
+        "get_current_time" => "MCP Server 本機時鐘",
+        _ => null,
+    };
 }

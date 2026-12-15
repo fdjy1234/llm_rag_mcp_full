@@ -303,3 +303,68 @@ code, pre { font-family: ui-monospace, "Cascadia Code", "SFMono-Regular", Consol
     box-shadow: 0 -1px 2px rgba(0, 0, 0, 0.2);
 }
 #blazor-error-ui .dismiss { cursor: pointer; position: absolute; right: 0.75rem; top: 0.5rem; }
+
+/* ===== 左欄頁籤（知識庫 / MCP 工具） ===== */
+.panel-tabs {
+    display: flex;
+    gap: 4px;
+    padding: 8px 12px 0;
+    border-bottom: 1px solid var(--mud-palette-lines-default);
+}
+.panel-tabs button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 12px;
+    font: inherit;
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--mud-palette-text-secondary);
+    background: transparent;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+    cursor: pointer;
+}
+.panel-tabs button:hover { color: var(--mud-palette-text-primary); }
+.panel-tabs button.is-active { color: var(--mud-palette-primary); border-bottom-color: var(--mud-palette-primary); }
+.tab-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.tab-pane[hidden] { display: none; }
+.tab-pane > .panel-header { border-bottom: 1px solid var(--mud-palette-lines-default); }
+@media (max-width: 959px) { .panel-tabs { display: none; } }
+
+/* ===== MCP 工具清單 ===== */
+.tool-group-title { margin: 4px 0 8px; font-size: 0.875rem; font-weight: 600; }
+.tool-group-title .muted { font-weight: 400; font-size: 0.8125rem; }
+.tool-group-title + .tool-list, .tool-group-title + .tool-empty { margin-bottom: 20px; }
+.tool-empty { font-size: 0.875rem; margin-bottom: 20px; }
+.tool-list { list-style: none; margin: 0 0 20px; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.tool-info {
+    padding: 12px 14px;
+    border: 1px solid var(--mud-palette-lines-default);
+    border-radius: 10px;
+}
+.tool-info-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.tool-info-title { font-weight: 600; }
+.tool-info-name { font-size: 0.8125rem; color: var(--mud-palette-text-secondary); }
+.tool-info-desc { margin: 6px 0 0; font-size: 0.875rem; }
+.tool-info-backend { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 0.8125rem; overflow-wrap: anywhere; }
+.tool-info-noparams { margin-top: 8px; font-size: 0.8125rem; }
+.tool-params { width: 100%; margin-top: 10px; border-collapse: collapse; font-size: 0.8125rem; }
+.tool-params th { text-align: left; font-weight: 500; color: var(--mud-palette-text-secondary); padding: 4px 6px; border-bottom: 1px solid var(--mud-palette-lines-default); }
+.tool-params td { padding: 6px; vertical-align: top; border-bottom: 1px solid var(--mud-palette-lines-default); overflow-wrap: anywhere; }
+.tool-params tr:last-child td { border-bottom: 0; }
+.tool-params .required {
+    margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: 0.6875rem;
+    color: var(--mud-palette-primary); border: 1px solid currentColor;
+}
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); border: 0; }
+.tool-params td:nth-child(1), .tool-params td:nth-child(2) { white-space: nowrap; overflow-wrap: normal; }
+.tool-params .required { display: block; width: fit-content; margin: 4px 0 0; white-space: nowrap; }
+
+/* 上方列在窄螢幕不要讓標題被狀態晶片擠成好幾行 */
+.app-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+@media (max-width: 599px) {
+    .chip-extra { display: none; }
+    .status-chips { gap: 4px; margin-right: 0; }
+}

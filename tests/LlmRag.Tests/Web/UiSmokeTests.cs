@@ -9,14 +9,14 @@ namespace LlmRag.Tests.Web;
 [Collection("postgres")]
 public class UiSmokeTests(PostgresFixture pg)
 {
-    private async Task<TestAppFactory> StartAsync()
+    private async Task<TestAppFactory> StartAsync(IMcpToolProvider? mcp = null)
     {
         var (_, cs) = await TestDb.CreateAsync(pg);
         return new TestAppFactory(cs, new FakeEmbedder(), services =>
         {
             // 不要真的啟動 MCP 子行程
             services.RemoveAll<IMcpToolProvider>();
-            services.AddSingleton<IMcpToolProvider>(new FakeMcpToolProvider());
+            services.AddSingleton<IMcpToolProvider>(mcp ?? new FakeMcpToolProvider());
         });
     }
 
@@ -66,5 +66,30 @@ public class UiSmokeTests(PostgresFixture pg)
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.DoesNotContain("<html", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Home_ListsMcpToolsTab()
+    {
+        IReadOnlyList<Microsoft.Extensions.AI.AITool> tools =
+            [Microsoft.Extensions.AI.AIFunctionFactory.Create((string city) => "", "get_weather", "查詢某個城市目前的天氣")];
+        using var app = await StartAsync(new FakeMcpToolProvider(tools));
+
+        var html = System.Net.WebUtility.HtmlDecode(await (await app.CreateClient().GetAsync("/")).Content.ReadAsStringAsync());
+
+        Assert.Contains("MCP 工具", html);
+        Assert.Contains("get_weather", html);
+        Assert.Contains("查詢某個城市目前的天氣", html);
+        Assert.Contains("search_knowledge", html);   // 內建工具也列出來，讓使用者知道模型能用哪些工具
+    }
+
+    [Fact]
+    public async Task Home_McpToolsTab_ShowsWhyServerIsUnavailable()
+    {
+        using var app = await StartAsync(new FakeMcpToolProvider(lastError: "找不到 MCP Server：x.dll"));
+
+        var html = System.Net.WebUtility.HtmlDecode(await (await app.CreateClient().GetAsync("/")).Content.ReadAsStringAsync());
+
+        Assert.Contains("找不到 MCP Server：x.dll", html);
     }
 }
