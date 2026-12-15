@@ -75,3 +75,18 @@ public class SafeMarkdownTests
         Assert.Equal("", SafeMarkdown.ToHtml(""));
     }
 }
+
+public class SafeMarkdownAutolinkTests
+{
+    [Theory]
+    [InlineData("<javascript:alert(1)>")]
+    [InlineData("<data:text/html,hi>")]
+    [InlineData("[ref][1]\n\n[1]: javascript:alert(1)")]
+    public void ToHtml_NeutralizesAutolinksAndReferenceLinks(string markdown)
+    {
+        var html = SafeMarkdown.ToHtml(markdown);
+
+        Assert.DoesNotContain("javascript:", html, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("data:", html, StringComparison.OrdinalIgnoreCase);
+    }
+}

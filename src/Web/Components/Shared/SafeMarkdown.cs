@@ -22,6 +22,9 @@ public static class SafeMarkdown
         var builder = new MarkdownPipelineBuilder().UseAdvancedExtensions().DisableHtml();
         builder.DocumentProcessed += document =>
         {
+            foreach (var auto in document.Descendants<AutolinkInline>())
+                if (!IsSafe(auto.Url)) auto.Url = "#";
+
             foreach (var link in document.Descendants<LinkInline>().ToList())
             {
                 link.IsImage = false;   // 圖片當一般連結（顯示替代文字），不會自動載入

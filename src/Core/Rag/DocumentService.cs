@@ -24,10 +24,22 @@ public class DocumentService(IDbContextFactory<AppDbContext> dbFactory, IEmbeddi
     private const int EmbeddingBatchSize = 16;
     private static readonly string[] AllowedExtensions = [".md", ".txt"];
 
+    // 同一個檔名同時只允許一個匯入（單一執行個體的示範用；多執行個體要改成資料庫的 advisory lock）
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> NameLocks = new(StringComparer.OrdinalIgnoreCase);
+
     public async Task<ImportResult> ImportAsync(string fileName, byte[] bytes, CancellationToken ct = default)
     {
         var name = Path.GetFileName(fileName.Replace('\\', '/'));
         var content = Validate(name, bytes);
+
+        var gate = NameLocks.GetOrAdd(name, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        try { return await ImportCoreAsync(name, content, ct); }
+        finally { gate.Release(); }
+    }
+
+    private async Task<ImportResult> ImportCoreAsync(string name, string content, CancellationToken ct)
+    {
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content)));
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
@@ -54,27 +66,28 @@ public class DocumentService(IDbContextFactory<AppDbContext> dbFactory, IEmbeddi
         doc.ChunkCount = 0;
         await db.SaveChangesAsync(ct);
 
-        // 第二步：切段 + embedding；失敗就標成 Failed
-        var texts = TextChunker.Split(content);
-        List<DocumentChunk> chunks;
+        // 第二、三步：切段 + embedding，再一次寫入所有段落並標成 Ready。
+        // 任何失敗（含呼叫端取消、寫入資料庫失敗）都要把文件標成 Failed，不能停在「處理中」。
         try
         {
-            chunks = await EmbedAsync(doc.Id, texts, ct);
+            var chunks = await EmbedAsync(doc.Id, TextChunker.Split(content), ct);
+            db.Chunks.AddRange(chunks);
+            doc.ChunkCount = chunks.Count;
+            doc.Status = DocumentStatus.Ready;
+            await db.SaveChangesAsync(ct);
+            return new ImportResult(doc.Id, isNew ? ImportOutcome.Created : ImportOutcome.Replaced, chunks.Count);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
-            doc.Status = DocumentStatus.Failed;
-            doc.Error = ex.Message;
-            await db.SaveChangesAsync(CancellationToken.None);
-            return new ImportResult(doc.Id, ImportOutcome.Failed, 0, ex.Message);
+            var message = ex is OperationCanceledException ? "處理被中斷，請重新上傳。" : ex.Message;
+            db.ChangeTracker.Clear();
+            await db.Documents.Where(d => d.Id == doc.Id).ExecuteUpdateAsync(s => s
+                .SetProperty(d => d.Status, DocumentStatus.Failed)
+                .SetProperty(d => d.Error, message)
+                .SetProperty(d => d.ChunkCount, 0), CancellationToken.None);
+            if (ex is OperationCanceledException) throw;
+            return new ImportResult(doc.Id, ImportOutcome.Failed, 0, message);
         }
-
-        // 第三步：一次寫入所有段落並標成 Ready
-        db.Chunks.AddRange(chunks);
-        doc.ChunkCount = chunks.Count;
-        doc.Status = DocumentStatus.Ready;
-        await db.SaveChangesAsync(ct);
-        return new ImportResult(doc.Id, isNew ? ImportOutcome.Created : ImportOutcome.Replaced, chunks.Count);
     }
 
     public async Task<IReadOnlyList<Document>> ListAsync()
@@ -155,6 +168,8 @@ public class DocumentService(IDbContextFactory<AppDbContext> dbFactory, IEmbeddi
             throw new ImportException("檔案不是有效的 UTF-8 文字。");
         }
 
+        if (content.Contains('\0'))   // PostgreSQL 的 text 欄位不接受 NUL，這代表檔案其實是二進位
+            throw new ImportException("檔案不是有效的文字檔（含有二進位內容）。");
         if (string.IsNullOrWhiteSpace(content))
             throw new ImportException("檔案內容是空的。");
         return content;

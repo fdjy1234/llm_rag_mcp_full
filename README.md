@@ -84,7 +84,7 @@ curl.exe -F "file=@docs/sample/退貨與退款政策.md" http://localhost:8080/a
 | DELETE | `/api/documents/{id}` | 刪除 |
 | GET | `/api/search?q=&topK=` | 搜尋 |
 
-> 這個範例的 API **沒有身分驗證**，只適合在自己的電腦上跑。要對外開放前請先加上驗證（MCP 端已預留 `DOCUMENTS_API_KEY`）。
+> 這個範例的 API **沒有身分驗證**，只適合在自己的電腦上跑，所以 compose 只把 8080 開放給本機（`127.0.0.1`）。要讓別台機器連線前請先加上驗證；`DOCUMENTS_API_KEY` 目前只是 MCP 呼叫時「送出」的標頭，Web API 並不會檢查它。
 
 ## 設定
 
@@ -98,7 +98,7 @@ curl.exe -F "file=@docs/sample/退貨與退款政策.md" http://localhost:8080/a
 | `Ollama__EmbeddingModel` | `bge-m3` | 向量模型（1024 維；換模型要重建資料庫） |
 | `McpServer__Dll` | 自動推算 | MCP Server 的 dll 路徑（compose 內為 `/app/mcp/LlmRag.McpServer.dll`） |
 | `McpServer__DocumentsApiUrl` | `http://localhost:8080` | MCP 要呼叫的文件 API 位址 |
-| `DOCUMENTS_API_KEY` | 空 | 選用；MCP 呼叫文件 API 時帶的 `X-Api-Key` |
+| `DOCUMENTS_API_KEY` | 空 | 選用；MCP 呼叫文件 API 時帶的 `X-Api-Key`（Web API 本身不驗證，僅預留給之後加驗證） |
 | `WEATHER_API_URL` / `GEOCODING_API_URL` | Open-Meteo | 天氣與地理編碼 API |
 | `REMOTE_API_TIMEOUT_SECONDS` | `10` | 遠端 API 逾時秒數 |
 
@@ -113,6 +113,8 @@ Ollama 預設只聽 `127.0.0.1`，容器從外部連不到。請讓它聽所有�
 ```powershell
 setx OLLAMA_HOST 0.0.0.0
 ```
+
+> 注意：這會讓區域網路上的其他裝置也連得到你的 Ollama。只在信任的私人網路使用，並確認防火牆沒有對公用網路開放。
 
 （設定後要完全結束 Ollama 再重開。Windows 防火牆若詢問，請允許私人網路。）
 
@@ -139,7 +141,14 @@ dotnet test                                            # 需要 Docker（用 Tes
 
 資料都在 compose 的 `pgdata` volume。`docker compose down` 不會刪除它（**不要加 `-v`**）。
 
+在容器內產生／讀取備份檔，再用 `docker compose cp` 搬進搬出（這樣在 PowerShell、cmd、bash 都能用，也沒有重新導向的編碼問題）：
+
 ```powershell
-docker compose exec db pg_dump -U postgres llmrag > backup.sql
-docker compose exec -T db psql -U postgres llmrag < backup.sql
+# 備份
+docker compose exec -T db pg_dump -U postgres -Fc llmrag -f /tmp/backup.dump
+docker compose cp db:/tmp/backup.dump ./backup.dump
+
+# 還原（會覆蓋現有資料）
+docker compose cp ./backup.dump db:/tmp/backup.dump
+docker compose exec -T db pg_restore -U postgres -d llmrag --clean --if-exists /tmp/backup.dump
 ```

@@ -34,6 +34,7 @@ public sealed class McpToolProvider(IConfiguration config, ILogger<McpToolProvid
             if (_client is { Completion.IsCompleted: false }) return _tools;   // 還活著，直接用
 
             await DisposeClientAsync();   // 子行程已結束就丟掉，下面重新啟動
+            McpClient? client = null;   // 兩步（啟動、列出工具）都成功才指派給欄位；中途被取消時不能留下「活著但沒有工具」的 client
             try
             {
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -42,18 +43,27 @@ public sealed class McpToolProvider(IConfiguration config, ILogger<McpToolProvid
                 var dll = ResolveServerDll();
                 if (!File.Exists(dll)) throw new FileNotFoundException($"找不到 MCP Server：{dll}");
 
-                _client = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
+                client = await McpClient.CreateAsync(new StdioClientTransport(new StdioClientTransportOptions
                 {
                     Name = "LlmRagMcpServer",
                     Command = "dotnet",
                     Arguments = [dll],
                     EnvironmentVariables = BuildEnvironment(),
                 }), cancellationToken: timeout.Token);
-                _tools = (await _client.ListToolsAsync(cancellationToken: timeout.Token)).Cast<AITool>().ToList();
+                var tools = (await client.ListToolsAsync(cancellationToken: timeout.Token)).Cast<AITool>().ToList();
+                _client = client;
+                _tools = tools;
+                client = null;
                 LastError = null;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
+                if (client is not null) await client.DisposeAsync();
+                throw;
+            }
+            catch (Exception ex)
+            {
+                if (client is not null) await client.DisposeAsync();
                 LastError = ex is OperationCanceledException ? "啟動 MCP Server 逾時" : ex.Message;
                 logger?.LogWarning("MCP Server 無法使用：{Error}", LastError);
                 await DisposeClientAsync();

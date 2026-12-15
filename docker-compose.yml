@@ -20,7 +20,7 @@ services:
       db:
         condition: service_healthy
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"   # 只開放本機：API 沒有身分驗證
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment:
