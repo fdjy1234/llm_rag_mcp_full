@@ -1,5 +1,11 @@
 ﻿@page "/not-found"
 @layout MainLayout
 
-<h3>Not Found</h3>
-<p>Sorry, the content you are looking for does not exist.</p>
+<PageTitle>找不到頁面</PageTitle>
+
+<div class="empty-page">
+    <MudIcon Icon="@Icons.Material.Outlined.SearchOff" Size="Size.Large" />
+    <h1>找不到這個頁面</h1>
+    <p class="muted">網址可能打錯了，或這個頁面已經不存在。</p>
+    <MudButton Href="/" Variant="Variant.Filled" Color="Color.Primary">回到首頁</MudButton>
+</div>

@@ -1,0 +1,70 @@
+<div class="msg @(Message.IsUser ? "msg-user" : "msg-assistant")">
+    @if (!Message.IsUser)
+    {
+        <div class="avatar" aria-hidden="true"><MudIcon Icon="@Icons.Material.Outlined.AutoAwesome" Size="Size.Small" /></div>
+    }
+
+    <div class="msg-main">
+        @if (Message.IsUser)
+        {
+            <div class="bubble bubble-user">@Message.Text</div>
+        }
+        else
+        {
+            @foreach (var tool in Message.Tools)
+            {
+                <ToolCallCard Tool="tool" />
+            }
+
+            @if (Message.Text.Length > 0)
+            {
+                <div class="bubble bubble-assistant @(Message.Streaming ? "is-streaming" : "")">
+                    <MarkdownView Text="@Message.Text" />
+                </div>
+            }
+            else if (Message.Streaming && Message.Error is null)
+            {
+                <div class="bubble bubble-assistant" role="status" aria-label="模型正在思考">
+                    <span class="typing" aria-hidden="true"><i></i><i></i><i></i></span>
+                    <span class="muted typing-label">@(Message.Tools.Any(t => t.Running) ? "正在使用工具…" : "思考中…")</span>
+                </div>
+            }
+
+            @if (Message.Error is not null)
+            {
+                <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true" Class="mt-2">@Message.Error</MudAlert>
+            }
+
+            @if (Message.Stopped)
+            {
+                <div class="muted stopped-note">已停止產生（這則回答不會被儲存）</div>
+            }
+
+            @if (Message.Sources.Count > 0)
+            {
+                <details class="sources">
+                    <summary>
+                        <MudIcon Icon="@Icons.Material.Outlined.MenuBook" Size="Size.Small" />
+                        引用來源 · @Message.Sources.Count 段
+                    </summary>
+                    <ul>
+                        @foreach (var source in Message.Sources)
+                        {
+                            <li>
+                                <div class="source-head">
+                                    <span class="source-file">@source.FileName</span>
+                                    <span class="muted">第 @(source.ChunkIndex + 1) 段</span>
+                                </div>
+                                <div class="source-text">@source.Text</div>
+                            </li>
+                        }
+                    </ul>
+                </details>
+            }
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ChatMessageVm Message { get; set; } = default!;
+}

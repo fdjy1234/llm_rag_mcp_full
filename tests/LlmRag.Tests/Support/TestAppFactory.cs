@@ -17,6 +17,7 @@ public sealed class TestAppFactory(string connectionString, FakeEmbedder embedde
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("ConnectionStrings:Default", connectionString);
+        builder.UseSetting("Ollama:Url", "http://127.0.0.1:1");   // 測試不要碰到真的 Ollama
         builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<IEmbeddingGenerator<string, Embedding<float>>>();

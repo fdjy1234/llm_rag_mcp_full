@@ -1,23 +1,142 @@
 ﻿@inherits LayoutComponentBase
+@implements IDisposable
+@inject SystemStatusService StatusService
+@inject IJSRuntime JS
 
-<div class="page">
-    <div class="sidebar">
-        <NavMenu />
-    </div>
+<MudThemeProvider @ref="_themeProvider" Theme="AppTheme.Theme" IsDarkMode="_dark" />
+<MudPopoverProvider />
+<MudDialogProvider />
+<MudSnackbarProvider />
 
-    <main>
-        <div class="top-row px-4">
-            <a href="https://learn.microsoft.com/aspnet/core/" target="_blank">About</a>
+<MudLayout>
+    <MudAppBar Elevation="0" Class="app-bar">
+        <MudIcon Icon="@Icons.Material.Outlined.AutoAwesome" Color="Color.Primary" Class="mr-2" />
+        <MudText Typo="Typo.h6" Class="app-title">本機 AI 知識助理</MudText>
+        <MudText Typo="Typo.caption" Class="app-subtitle">Ollama · RAG · MCP</MudText>
+        <MudSpacer />
+
+        <div class="status-chips" aria-live="polite">
+            @if (_status is null)
+            {
+                <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Icon="@Icons.Material.Outlined.Sync">檢查中…</MudChip>
+            }
+            else
+            {
+                <MudTooltip Text="@OllamaTooltip">
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@OllamaColor" OnClick="RefreshStatusAsync"
+                             Icon="@(_status.OllamaUp && _status.MissingModels.Count == 0 ? Icons.Material.Filled.CheckCircle : Icons.Material.Filled.ErrorOutline)">
+                        Ollama
+                    </MudChip>
+                </MudTooltip>
+                <MudTooltip Text="@McpTooltip">
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@McpColor" OnClick="RefreshStatusAsync"
+                             Icon="@(_status.McpError is null ? Icons.Material.Filled.CheckCircle : Icons.Material.Filled.ErrorOutline)">
+                        MCP @(_status.McpError is null ? $"· {_status.McpToolCount} 個工具" : "")
+                    </MudChip>
+                </MudTooltip>
+            }
         </div>
 
-        <article class="content px-4">
+        <MudTooltip Text="@(_dark ? "切換為淺色模式" : "切換為深色模式")">
+            <MudIconButton Icon="@(_dark ? Icons.Material.Outlined.LightMode : Icons.Material.Outlined.DarkMode)"
+                           Color="Color.Inherit" OnClick="ToggleDarkAsync" aria-label="@(_dark ? "切換為淺色模式" : "切換為深色模式")" />
+        </MudTooltip>
+    </MudAppBar>
+
+    <MudMainContent>
+        <CascadingValue Value="_status">
             @Body
-        </article>
-    </main>
-</div>
+        </CascadingValue>
+    </MudMainContent>
+</MudLayout>
 
 <div id="blazor-error-ui" data-nosnippet>
-    An unhandled error has occurred.
-    <a href="." class="reload">Reload</a>
+    發生未預期的錯誤。
+    <a href="." class="reload">重新載入</a>
     <span class="dismiss">🗙</span>
 </div>
+
+@code {
+    private const string DarkKey = "llmrag-dark";
+
+    private MudThemeProvider? _themeProvider;
+    private bool _dark;
+    private SystemStatus? _status;
+    private CancellationTokenSource? _cts;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+
+        // 深色模式：優先用使用者上次的選擇，沒有就跟隨系統
+        var saved = await JS.InvokeAsync<string?>("localStorage.getItem", DarkKey);
+        _dark = saved is not null ? saved == "1" : _themeProvider is not null && await _themeProvider.GetSystemDarkModeAsync();
+        StateHasChanged();
+
+        _cts = new CancellationTokenSource();
+        _ = PollStatusAsync(_cts.Token);
+    }
+
+    /// <summary>第一次立刻檢查，之後每 30 秒再檢查一次（例如使用者稍後才啟動 Ollama）。</summary>
+    private async Task PollStatusAsync(CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
+        do
+        {
+            try
+            {
+                var status = await StatusService.CheckAsync(ct);
+                await InvokeAsync(() => { _status = status; StateHasChanged(); });
+            }
+            catch (OperationCanceledException) { return; }
+            catch (ObjectDisposedException) { return; }
+        }
+        while (await WaitNextAsync(timer, ct));
+    }
+
+    private static async Task<bool> WaitNextAsync(PeriodicTimer timer, CancellationToken ct)
+    {
+        try { return await timer.WaitForNextTickAsync(ct); }
+        catch (OperationCanceledException) { return false; }
+    }
+
+    private async Task RefreshStatusAsync()
+    {
+        _status = null;
+        StateHasChanged();
+        _status = await StatusService.CheckAsync();
+    }
+
+    private async Task ToggleDarkAsync()
+    {
+        _dark = !_dark;
+        await JS.InvokeVoidAsync("localStorage.setItem", DarkKey, _dark ? "1" : "0");
+    }
+
+    private Color OllamaColor => _status is null ? Color.Default
+        : !_status.OllamaUp ? Color.Error
+        : _status.MissingModels.Count > 0 ? Color.Warning : Color.Success;
+
+    private string OllamaTooltip => _status switch
+    {
+        null => "",
+        { OllamaUp: false } s => $"連不到 Ollama：{s.OllamaError}（點擊重新檢查）",
+        { MissingModels.Count: > 0 } s => "缺少模型，請執行：" + string.Join("；", s.MissingModels.Select(m => $"ollama pull {m}")),
+        _ => "Ollama 正常（點擊重新檢查）",
+    };
+
+    private Color McpColor => _status is null ? Color.Default : _status.McpError is null ? Color.Success : Color.Warning;
+
+    private string McpTooltip => _status switch
+    {
+        null => "",
+        { McpError: not null } s => $"MCP 工具暫時不可用：{s.McpError}（點擊重新檢查）",
+        var s => $"MCP Server 已連線，提供 {s.McpToolCount} 個工具（點擊重新檢查）",
+    };
+
+    public void Dispose()
+    {
+        _cts?.Cancel();
+        _cts?.Dispose();
+    }
+}

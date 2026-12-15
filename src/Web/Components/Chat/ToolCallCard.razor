@@ -1,0 +1,32 @@
+<details class="tool-card @(Tool.Failed ? "is-failed" : "")">
+    <summary>
+        <span class="tool-status" aria-hidden="true">
+            @if (Tool.Running)
+            {
+                <MudProgressCircular Indeterminate="true" Size="Size.Small" Style="width:16px;height:16px" />
+            }
+            else if (Tool.Failed)
+            {
+                <MudIcon Icon="@Icons.Material.Filled.ErrorOutline" Size="Size.Small" Color="Color.Warning" />
+            }
+            else
+            {
+                <MudIcon Icon="@Icons.Material.Filled.CheckCircleOutline" Size="Size.Small" Color="Color.Success" />
+            }
+        </span>
+        <span class="tool-name">@ToolNames.Display(Tool.Name)</span>
+        <span class="tool-state muted">@(Tool.Running ? "執行中…" : Tool.Failed ? "失敗" : "完成")</span>
+    </summary>
+    <div class="tool-detail">
+        <div class="tool-label">工具</div>
+        <code>@Tool.Name</code>
+        <div class="tool-label">參數</div>
+        <pre>@Tool.Arguments</pre>
+        <div class="tool-label">結果</div>
+        <pre>@(Tool.Result ?? "（等待結果…）")</pre>
+    </div>
+</details>
+
+@code {
+    [Parameter, EditorRequired] public ToolVm Tool { get; set; } = default!;
+}

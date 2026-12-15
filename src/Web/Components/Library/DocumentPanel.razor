@@ -1,0 +1,233 @@
+@implements IDisposable
+@inject DocumentService Docs
+@inject ISnackbar Snackbar
+@inject IDialogService Dialogs
+
+<div class="panel-header">
+    <div>
+        <MudText Typo="Typo.h6" Class="panel-title">知識庫</MudText>
+        <MudText Typo="Typo.caption" Class="muted">@Summary</MudText>
+    </div>
+    <MudTooltip Text="重新整理清單">
+        <MudIconButton Icon="@Icons.Material.Outlined.Refresh" Size="Size.Small" OnClick="LoadAsync" aria-label="重新整理文件清單" />
+    </MudTooltip>
+</div>
+
+<div class="panel-body">
+    <div class="upload-wrap" @ondragenter="@(() => _dragging = true)" @ondragleave="@(() => _dragging = false)" @ondrop="@(() => _dragging = false)">
+        <MudFileUpload T="IReadOnlyList<IBrowserFile>" @ref="_upload" OnFilesChanged="OnFilesChangedAsync"
+                       Accept=".md,.txt" MaximumFileCount="20" Hidden="false"
+                       InputClass="upload-input">
+            <CustomContent>
+                <div class="upload-zone @(_dragging ? "is-dragging" : "")">
+                    <MudIcon Icon="@Icons.Material.Outlined.UploadFile" Size="Size.Large" Color="Color.Primary" />
+                    <div class="upload-title">拖放 .md 或 .txt 檔案到這裡</div>
+                    <div class="muted upload-hint">或點擊選擇檔案 · 單檔上限 2 MB · 可一次選多個</div>
+                </div>
+            </CustomContent>
+        </MudFileUpload>
+    </div>
+
+    @foreach (var name in _uploading)
+    {
+        <div class="upload-progress" role="status">
+            <MudProgressCircular Indeterminate="true" Size="Size.Small" Style="width:18px;height:18px" />
+            <span class="ellipsis">@name</span>
+            <span class="muted">處理中（切段與向量化）…</span>
+        </div>
+    }
+
+    @if (_loading && _docs.Count == 0)
+    {
+        <MudProgressLinear Indeterminate="true" Class="mt-4" />
+    }
+    else if (_docs.Count == 0 && _uploading.Count == 0)
+    {
+        <div class="empty-state">
+            <MudIcon Icon="@Icons.Material.Outlined.FolderOpen" Size="Size.Large" />
+            <div class="empty-title">知識庫還是空的</div>
+            <div class="muted">上傳文件後，右邊的聊天就能依照文件內容回答，並標示引用來源。</div>
+        </div>
+    }
+    else
+    {
+        <ul class="doc-list" aria-label="文件清單">
+            @foreach (var doc in _docs)
+            {
+                <li class="doc-row" @key="doc.Id">
+                    <MudIcon Icon="@Icons.Material.Outlined.Description" Class="doc-icon" />
+                    <div class="doc-main">
+                        <button type="button" class="doc-name linklike" @onclick="() => ViewAsync(doc)" title="檢視內容">@doc.FileName</button>
+                        <div class="muted doc-meta">
+                            @doc.ChunkCount 段 · @doc.CreatedAt.ToLocalTime().ToString("MM/dd HH:mm")
+                        </div>
+                        @if (doc.Status == DocumentStatus.Failed)
+                        {
+                            <div class="doc-error">@(doc.Error ?? "處理失敗")</div>
+                        }
+                    </div>
+                    <div class="doc-side">
+                        @switch (doc.Status)
+                        {
+                            case DocumentStatus.Ready:
+                                <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Outlined">就緒</MudChip>
+                                break;
+                            case DocumentStatus.Processing:
+                                <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Outlined">處理中</MudChip>
+                                break;
+                            default:
+                                <MudChip T="string" Size="Size.Small" Color="Color.Error" Variant="Variant.Outlined">失敗</MudChip>
+                                break;
+                        }
+                        <div class="doc-actions">
+                            @if (doc.Status == DocumentStatus.Failed)
+                            {
+                                <MudTooltip Text="重新處理">
+                                    <MudIconButton Icon="@Icons.Material.Outlined.Replay" Size="Size.Small" OnClick="() => RetryAsync(doc)" aria-label="@($"重新處理 {doc.FileName}")" />
+                                </MudTooltip>
+                            }
+                            <MudTooltip Text="檢視內容">
+                                <MudIconButton Icon="@Icons.Material.Outlined.Visibility" Size="Size.Small" OnClick="() => ViewAsync(doc)" aria-label="@($"檢視 {doc.FileName}")" />
+                            </MudTooltip>
+                            <MudTooltip Text="刪除文件">
+                                <MudIconButton Icon="@Icons.Material.Outlined.DeleteOutline" Size="Size.Small" OnClick="() => DeleteAsync(doc)" aria-label="@($"刪除 {doc.FileName}")" />
+                            </MudTooltip>
+                        </div>
+                    </div>
+                </li>
+            }
+        </ul>
+    }
+</div>
+
+@code {
+    private const int PollSeconds = 2;
+
+    private MudFileUpload<IReadOnlyList<IBrowserFile>>? _upload;
+    private IReadOnlyList<Document> _docs = [];
+    private readonly List<string> _uploading = [];
+    private bool _loading = true;
+    private bool _dragging;
+    private Timer? _timer;
+
+    private string Summary => _docs.Count == 0
+        ? "還沒有文件"
+        : $"{_docs.Count} 份文件 · {_docs.Sum(d => d.ChunkCount)} 個段落";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        // 文件可能在別處處理（例如另一個分頁或 API 上傳），有「處理中」的就定時更新
+        _timer = new Timer(_ => InvokeAsync(PollAsync), null, TimeSpan.FromSeconds(PollSeconds), TimeSpan.FromSeconds(PollSeconds));
+    }
+
+    private async Task LoadAsync()
+    {
+        _docs = await Docs.ListAsync();
+        _loading = false;
+    }
+
+    private async Task PollAsync()
+    {
+        if (_docs.All(d => d.Status != DocumentStatus.Processing)) return;
+        await LoadAsync();
+        StateHasChanged();
+    }
+
+    private async Task OnFilesChangedAsync(InputFileChangeEventArgs e)
+    {
+        foreach (var file in e.GetMultipleFiles(20))
+            await ImportAsync(file);
+
+        if (_upload is not null) await _upload.ClearAsync();   // 清掉選取，才能再次選同一個檔案
+    }
+
+    private async Task ImportAsync(IBrowserFile file)
+    {
+        _uploading.Add(file.Name);
+        StateHasChanged();
+        try
+        {
+            await using var stream = file.OpenReadStream(maxAllowedSize: DocumentService.MaxBytes + 1);
+            using var buffer = new MemoryStream();
+            await stream.CopyToAsync(buffer);
+            Report(file.Name, await Docs.ImportAsync(file.Name, buffer.ToArray()));
+        }
+        catch (ImportException ex)
+        {
+            Snackbar.Add($"{file.Name}：{ex.Message}", Severity.Warning);
+        }
+        catch (IOException)
+        {
+            Snackbar.Add($"{file.Name}：檔案超過 2 MB 上限。", Severity.Warning);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"{file.Name}：上傳失敗（{ex.Message}）", Severity.Error);
+        }
+        finally
+        {
+            _uploading.Remove(file.Name);
+            await LoadAsync();
+        }
+    }
+
+    private void Report(string fileName, ImportResult result)
+    {
+        switch (result.Outcome)
+        {
+            case ImportOutcome.Created:
+                Snackbar.Add($"已加入「{fileName}」（{result.ChunkCount} 段）", Severity.Success);
+                break;
+            case ImportOutcome.Replaced:
+                Snackbar.Add($"已更新「{fileName}」（{result.ChunkCount} 段）", Severity.Success);
+                break;
+            case ImportOutcome.Unchanged:
+                Snackbar.Add($"「{fileName}」內容沒有變更，已略過", Severity.Info);
+                break;
+            default:
+                Snackbar.Add($"「{fileName}」處理失敗：{result.Error}", Severity.Error);
+                break;
+        }
+    }
+
+    private async Task RetryAsync(Document doc)
+    {
+        var full = await Docs.GetAsync(doc.Id);
+        if (full is null) { await LoadAsync(); return; }
+
+        _uploading.Add(doc.FileName);
+        StateHasChanged();
+        try
+        {
+            Report(doc.FileName, await Docs.ImportAsync(full.FileName, System.Text.Encoding.UTF8.GetBytes(full.Content)));
+        }
+        finally
+        {
+            _uploading.Remove(doc.FileName);
+            await LoadAsync();
+        }
+    }
+
+    private async Task ViewAsync(Document doc)
+    {
+        var parameters = new DialogParameters<DocumentViewDialog> { { x => x.DocumentId, doc.Id } };
+        await Dialogs.ShowAsync<DocumentViewDialog>(doc.FileName, parameters,
+            new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseOnEscapeKey = true, CloseButton = true });
+    }
+
+    private async Task DeleteAsync(Document doc)
+    {
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            "刪除文件",
+            $"確定要刪除「{doc.FileName}」嗎？它的 {doc.ChunkCount} 個段落也會一併刪除，無法復原。",
+            yesText: "刪除", cancelText: "取消");
+        if (confirmed != true) return;
+
+        await Docs.DeleteAsync(doc.Id);
+        Snackbar.Add($"已刪除「{doc.FileName}」", Severity.Normal);
+        await LoadAsync();
+    }
+
+    public void Dispose() => _timer?.Dispose();
+}

@@ -1,0 +1,44 @@
+@inject DocumentService Docs
+
+<MudDialog>
+    <TitleContent>
+        <span class="dialog-title">@(_doc?.FileName ?? "文件")</span>
+    </TitleContent>
+    <DialogContent>
+        @if (_loading)
+        {
+            <MudProgressLinear Indeterminate="true" />
+        }
+        else if (_doc is null)
+        {
+            <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined">找不到這份文件，可能已被刪除。</MudAlert>
+        }
+        else if (_doc.FileName.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+        {
+            <div class="doc-view"><MarkdownView Text="@_doc.Content" /></div>
+        }
+        else
+        {
+            <pre class="doc-view plain-text">@_doc.Content</pre>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Close">關閉</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public Guid DocumentId { get; set; }
+
+    private Document? _doc;
+    private bool _loading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _doc = await Docs.GetAsync(DocumentId);
+        _loading = false;
+    }
+
+    private void Close() => MudDialog.Close();
+}

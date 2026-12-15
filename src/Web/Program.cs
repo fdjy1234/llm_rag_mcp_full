@@ -6,10 +6,16 @@ using LlmRag.Web.Chat;
 using LlmRag.Web.Components;
 using LlmRag.Web.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using MudBlazor.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();
+builder.Services.AddMudServices(config =>
+{
+    config.SnackbarConfiguration.PositionClass = MudBlazor.Defaults.Classes.Position.BottomRight;
+    config.SnackbarConfiguration.VisibleStateDuration = 4000;
+});
 
 // API 的 JSON：列舉以字串輸出（例如 "Created"）
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
@@ -25,6 +31,7 @@ builder.Services.AddScoped<SearchService>();
 builder.Services.AddSingleton<ConversationStore>();
 builder.Services.AddSingleton<IMcpToolProvider, McpToolProvider>();   // 整個應用共用一個 MCP Server 子行程
 builder.Services.AddScoped<ChatService>();
+builder.Services.AddSingleton<SystemStatusService>();
 
 var app = builder.Build();
 

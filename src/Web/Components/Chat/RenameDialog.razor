@@ -1,0 +1,29 @@
+<MudDialog>
+    <TitleContent>重新命名對話</TitleContent>
+    <DialogContent>
+        <MudTextField @bind-Value="_title" Label="對話名稱" Variant="Variant.Outlined" MaxLength="60" Immediate="true"
+                      AutoFocus="true" OnKeyDown="OnKeyDown" Class="mt-1" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">取消</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="Save" Disabled="@string.IsNullOrWhiteSpace(_title)">儲存名稱</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public string CurrentTitle { get; set; } = "";
+
+    private string _title = "";
+
+    protected override void OnInitialized() => _title = CurrentTitle;
+
+    private void Save() => MudDialog.Close(DialogResult.Ok(_title.Trim()));
+
+    private void Cancel() => MudDialog.Cancel();
+
+    private void OnKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !string.IsNullOrWhiteSpace(_title)) Save();
+    }
+}

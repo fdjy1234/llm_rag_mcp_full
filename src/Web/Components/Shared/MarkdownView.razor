@@ -1,0 +1,16 @@
+<div class="md">@((MarkupString)_html)</div>
+
+@code {
+    [Parameter] public string? Text { get; set; }
+
+    private string? _renderedFor;
+    private string _html = "";
+
+    protected override void OnParametersSet()
+    {
+        // 文字沒變就不重新轉換（歷史訊息很多時，每次重繪都轉一遍很浪費）
+        if (_renderedFor == Text) return;
+        _renderedFor = Text;
+        _html = SafeMarkdown.ToHtml(Text);
+    }
+}

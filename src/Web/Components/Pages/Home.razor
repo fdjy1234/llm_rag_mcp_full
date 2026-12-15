@@ -1,7 +1,22 @@
 ﻿@page "/"
 
-<PageTitle>Home</PageTitle>
+<PageTitle>本機 AI 知識助理</PageTitle>
 
-<h1>Hello, world!</h1>
+<div class="mobile-tabs" role="tablist" aria-label="切換畫面">
+    <button type="button" role="tab" aria-selected="@(_tab == "chat")" class="@(_tab == "chat" ? "is-active" : "")" @onclick='() => _tab = "chat"'>聊天</button>
+    <button type="button" role="tab" aria-selected="@(_tab == "library")" class="@(_tab == "library" ? "is-active" : "")" @onclick='() => _tab = "library"'>知識庫</button>
+</div>
 
-Welcome to your new app.
+<div class="workspace">
+    <section class="panel panel-library @(_tab == "library" ? "is-active" : "")" aria-label="知識庫">
+        <DocumentPanel />
+    </section>
+    <section class="panel panel-chat @(_tab == "chat" ? "is-active" : "")" aria-label="聊天">
+        <ChatPanel />
+    </section>
+</div>
+
+@code {
+    // 窄螢幕（手機）一次只顯示一個面板；寬螢幕兩個並排，這個值不影響
+    private string _tab = "chat";
+}

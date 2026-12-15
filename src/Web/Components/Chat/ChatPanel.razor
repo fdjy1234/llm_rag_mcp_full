@@ -1,0 +1,293 @@
+@implements IAsyncDisposable
+@inject ChatService ChatSvc
+@inject ConversationStore Store
+@inject IJSRuntime JS
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<div class="panel-header">
+    <div class="chat-heading">
+        <MudText Typo="Typo.h6" Class="panel-title">聊天</MudText>
+        <MudText Typo="Typo.caption" Class="muted ellipsis">@CurrentTitle</MudText>
+    </div>
+    <div class="chat-actions">
+        <MudButton StartIcon="@Icons.Material.Filled.Add" Size="Size.Small" Variant="Variant.Outlined" OnClick="NewConversation" Disabled="_busy">新對話</MudButton>
+
+        <MudMenu Icon="@Icons.Material.Outlined.History" Size="Size.Small" AriaLabel="對話紀錄" Disabled="_busy"
+                 AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" MaxHeight="360">
+            @if (_conversations.Count == 0)
+            {
+                <MudMenuItem Disabled="true">還沒有對話紀錄</MudMenuItem>
+            }
+            @foreach (var c in _conversations.Take(30))
+            {
+                <MudMenuItem OnClick="() => SelectAsync(c.Id)">
+                    <div class="history-item @(c.Id == _currentId ? "is-current" : "")">
+                        <span class="ellipsis">@c.Title</span>
+                        <span class="muted">@c.CreatedAt.ToLocalTime().ToString("MM/dd HH:mm")</span>
+                    </div>
+                </MudMenuItem>
+            }
+        </MudMenu>
+
+        <MudMenu Icon="@Icons.Material.Outlined.MoreVert" Size="Size.Small" AriaLabel="這個對話的更多操作"
+                 Disabled="@(_busy || _currentId is null)" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+            <MudMenuItem OnClick="RenameAsync" Icon="@Icons.Material.Outlined.Edit">重新命名</MudMenuItem>
+            <MudMenuItem OnClick="DeleteAsync" Icon="@Icons.Material.Outlined.DeleteOutline">刪除這個對話</MudMenuItem>
+        </MudMenu>
+    </div>
+</div>
+
+@if (Status is { OllamaUp: false })
+{
+    <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true" Class="banner">
+        連不到 Ollama（@Status.OllamaError）。請先啟動 Ollama，聊天與上傳文件都需要它。
+    </MudAlert>
+}
+else if (Status is { MissingModels.Count: > 0 })
+{
+    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="banner">
+        缺少模型：@string.Join("、", Status.MissingModels)。請執行
+        <code>@string.Join("；", Status.MissingModels.Select(m => $"ollama pull {m}"))</code>
+    </MudAlert>
+}
+@if (Status is { McpError: not null })
+{
+    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" Class="banner">
+        MCP 工具暫時不可用（@Status.McpError），仍可使用知識庫搜尋回答問題。
+    </MudAlert>
+}
+
+<div class="chat-scroll" @ref="_scroller" role="log" aria-live="polite" aria-label="對話內容">
+    @if (_messages.Count == 0)
+    {
+        <div class="welcome">
+            <MudIcon Icon="@Icons.Material.Outlined.AutoAwesome" Size="Size.Large" Color="Color.Primary" />
+            <div class="welcome-title">想問什麼？</div>
+            <div class="muted welcome-text">我會先搜尋你上傳的文件再回答並標示來源，也可以透過 MCP 工具查天氣、看時間。</div>
+            <div class="suggestions">
+                @foreach (var suggestion in Suggestions)
+                {
+                    <button type="button" class="suggestion" @onclick="() => SendAsync(suggestion)" disabled="@_busy">@suggestion</button>
+                }
+            </div>
+        </div>
+    }
+    else
+    {
+        @foreach (var message in _messages)
+        {
+            <MessageBubble Message="message" />
+        }
+    }
+</div>
+
+<div class="composer">
+    <textarea @ref="_input" class="composer-input" rows="1" aria-label="訊息內容"
+              placeholder="輸入問題（Enter 送出）" title="Enter 送出，Shift+Enter 換行"></textarea>
+    @if (_busy)
+    {
+        <MudTooltip Text="停止產生">
+            <MudIconButton Icon="@Icons.Material.Filled.Stop" Color="Color.Error" Variant="Variant.Filled" Size="Size.Medium"
+                           OnClick="Stop" aria-label="停止產生" />
+        </MudTooltip>
+    }
+    else
+    {
+        <MudTooltip Text="送出（Enter）">
+            <MudIconButton Icon="@Icons.Material.Filled.ArrowUpward" Color="Color.Primary" Variant="Variant.Filled" Size="Size.Medium"
+                           OnClick="SendFromButtonAsync" aria-label="送出訊息" />
+        </MudTooltip>
+    }
+</div>
+
+@code {
+    private static readonly string[] Suggestions =
+    [
+        "知識庫裡有哪些文件？",
+        "幫我整理知識庫文件的重點",
+        "台北現在的天氣如何？",
+        "現在幾點？",
+    ];
+
+    [CascadingParameter] public SystemStatus? Status { get; set; }
+
+    private ElementReference _scroller;
+    private ElementReference _input;
+    private DotNetObjectReference<ChatPanel>? _self;
+    private CancellationTokenSource? _cts;
+
+    private IReadOnlyList<Conversation> _conversations = [];
+    private Guid? _currentId;
+    private readonly List<ChatMessageVm> _messages = [];
+    private bool _busy;
+    private bool _followStream;
+
+    private string CurrentTitle => _conversations.FirstOrDefault(c => c.Id == _currentId)?.Title ?? "新對話";
+
+    protected override async Task OnInitializedAsync() => _conversations = await Store.ListAsync();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _self = DotNetObjectReference.Create(this);
+            await JS.InvokeVoidAsync("llmRag.attachInput", _input, _self);
+        }
+        if (_followStream) await JS.InvokeVoidAsync("llmRag.scrollToBottom", _scroller);
+    }
+
+    [JSInvokable]
+    public async Task SendFromKeyboard()
+    {
+        if (_busy) return;   // 回答產生中：保留輸入框的文字，等結束後再送
+        await SendAsync(await JS.InvokeAsync<string>("llmRag.takeInputValue", _input));
+    }
+
+    private async Task SendFromButtonAsync()
+    {
+        await SendAsync(await JS.InvokeAsync<string>("llmRag.takeInputValue", _input));
+        await JS.InvokeVoidAsync("llmRag.focus", _input);
+    }
+
+    private void Stop() => _cts?.Cancel();
+
+    private void NewConversation()
+    {
+        _currentId = null;
+        _messages.Clear();
+    }
+
+    private async Task SelectAsync(Guid id)
+    {
+        _currentId = id;
+        _messages.Clear();
+        _messages.AddRange((await Store.LoadAsync(id)).Select(FromStored));
+        _followStream = true;
+    }
+
+    private async Task RenameAsync()
+    {
+        if (_currentId is not { } id) return;
+        var parameters = new DialogParameters<RenameDialog> { { x => x.CurrentTitle, CurrentTitle } };
+        var dialog = await Dialogs.ShowAsync<RenameDialog>("重新命名對話", parameters, new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true });
+        var result = await dialog.Result;
+        if (result is { Canceled: false, Data: string title } && !string.IsNullOrWhiteSpace(title))
+        {
+            await Store.RenameAsync(id, title);
+            _conversations = await Store.ListAsync();
+        }
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (_currentId is not { } id) return;
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            "刪除對話", $"確定要刪除「{CurrentTitle}」嗎？對話內容會一併刪除，無法復原。",
+            yesText: "刪除", cancelText: "取消");
+        if (confirmed != true) return;
+
+        await Store.DeleteAsync(id);
+        NewConversation();
+        _conversations = await Store.ListAsync();
+    }
+
+    private async Task SendAsync(string? text)
+    {
+        if (_busy || string.IsNullOrWhiteSpace(text)) return;
+        text = text.Trim();
+
+        _busy = true;
+        _cts = new CancellationTokenSource();
+        var reply = new ChatMessageVm { Role = "assistant", Streaming = true };
+        try
+        {
+            _currentId ??= await Store.CreateAsync();
+            _messages.Add(new ChatMessageVm { Role = "user", Text = text });
+            _messages.Add(reply);
+            _followStream = true;
+            StateHasChanged();
+
+            var lastFlush = DateTime.UtcNow;
+            await foreach (var chatEvent in ChatSvc.AskAsync(_currentId.Value, text, _cts.Token))
+            {
+                Apply(reply, chatEvent);
+
+                // 每個字都重繪太浪費：文字事件最多每 60 毫秒重繪一次，其他事件（工具、來源、完成）立刻重繪
+                if (chatEvent is not TokenEvent || DateTime.UtcNow - lastFlush > TimeSpan.FromMilliseconds(60))
+                {
+                    await FlushAsync();
+                    lastFlush = DateTime.UtcNow;
+                }
+            }
+
+            if (_cts.IsCancellationRequested)
+            {
+                reply.Stopped = true;
+                if (reply.Text.Length == 0 && reply.Tools.Count == 0) _messages.Remove(reply);
+            }
+        }
+        catch (Exception ex)
+        {
+            reply.Error = $"發生錯誤：{ex.Message}";
+        }
+        finally
+        {
+            reply.Streaming = false;
+            _busy = false;
+            _cts?.Dispose();
+            _cts = null;
+            _conversations = await Store.ListAsync();   // 第一則訊息會自動產生標題
+            await FlushAsync();
+        }
+    }
+
+    private static void Apply(ChatMessageVm reply, ChatEvent chatEvent)
+    {
+        switch (chatEvent)
+        {
+            case TokenEvent token:
+                reply.Text += token.Text;
+                break;
+            case ToolCallEvent call:
+                reply.Tools.Add(new ToolVm { Name = call.Name, Arguments = call.Arguments });
+                break;
+            case ToolResultEvent result:
+                var tool = reply.Tools.LastOrDefault(t => t.Running && t.Name == result.Name);
+                if (tool is not null) tool.Result = result.Preview;
+                break;
+            case SourcesEvent sources:
+                reply.Sources = sources.Sources;
+                break;
+            case ErrorEvent error:
+                reply.Error = error.Message;
+                break;
+        }
+    }
+
+    private async Task FlushAsync()
+    {
+        _followStream = await JS.InvokeAsync<bool>("llmRag.isNearBottom", _scroller) || _followStream && _busy;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private static ChatMessageVm FromStored(StoredMessage m)
+    {
+        var vm = new ChatMessageVm { Role = m.Role, Text = m.Content };
+        if (m.ToolCallsJson is not null)
+        {
+            var traces = System.Text.Json.JsonSerializer.Deserialize<List<ToolTrace>>(m.ToolCallsJson, ChatJson.Options) ?? [];
+            vm.Tools.AddRange(traces.Select(t => new ToolVm { Name = t.Name, Arguments = t.Arguments, Result = t.Result }));
+        }
+        if (m.SourcesJson is not null)
+            vm.Sources = System.Text.Json.JsonSerializer.Deserialize<List<SearchResult>>(m.SourcesJson, ChatJson.Options) ?? [];
+        return vm;
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        _cts?.Cancel();
+        _self?.Dispose();
+        return ValueTask.CompletedTask;
+    }
+}
