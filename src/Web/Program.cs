@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using LlmRag.Core.Data;
 using LlmRag.Core.Rag;
 using LlmRag.Web.Api;
+using LlmRag.Web.Chat;
 using LlmRag.Web.Components;
 using LlmRag.Web.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -21,6 +22,9 @@ builder.Services.AddDbContextFactory<AppDbContext>((sp, options) =>
 builder.Services.AddOllama();
 builder.Services.AddScoped<DocumentService>();
 builder.Services.AddScoped<SearchService>();
+builder.Services.AddSingleton<ConversationStore>();
+builder.Services.AddSingleton<IMcpToolProvider, McpToolProvider>();   // 整個應用共用一個 MCP Server 子行程
+builder.Services.AddScoped<ChatService>();
 
 var app = builder.Build();
 

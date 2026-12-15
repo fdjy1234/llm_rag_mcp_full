@@ -1,3 +1,4 @@
+using LlmRag.Tests.Support;
 using ModelContextProtocol.Client;
 
 namespace LlmRag.Tests.McpServer;
@@ -5,15 +6,6 @@ namespace LlmRag.Tests.McpServer;
 /// <summary>真的把 MCP Server 當子行程啟動，確認 stdio 通道乾淨、工具有被列出。</summary>
 public class McpServerProcessTests
 {
-    private static string FindServerDll()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "LlmRagMcpFull.slnx"))) dir = dir.Parent;
-        Assert.NotNull(dir);
-        var candidates = Directory.GetFiles(Path.Combine(dir!.FullName, "src", "McpServer", "bin"), "LlmRag.McpServer.dll", SearchOption.AllDirectories);
-        return candidates.OrderByDescending(File.GetLastWriteTimeUtc).First();
-    }
-
     [Fact]
     public async Task McpServer_ListsExpectedTools()
     {
@@ -21,7 +13,7 @@ public class McpServerProcessTests
         {
             Name = "test",
             Command = "dotnet",
-            Arguments = [FindServerDll()],
+            Arguments = [McpServerLocator.FindDll()],
             EnvironmentVariables = new Dictionary<string, string?> { ["DOCUMENTS_API_URL"] = "http://localhost:1" },
         }));
 
@@ -37,7 +29,7 @@ public class McpServerProcessTests
         {
             Name = "test",
             Command = "dotnet",
-            Arguments = [FindServerDll()],
+            Arguments = [McpServerLocator.FindDll()],
             // 連到沒人監聽的埠
             EnvironmentVariables = new Dictionary<string, string?> { ["DOCUMENTS_API_URL"] = "http://127.0.0.1:1", ["REMOTE_API_TIMEOUT_SECONDS"] = "3" },
         }));
