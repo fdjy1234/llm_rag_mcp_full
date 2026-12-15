@@ -31,8 +31,8 @@ public record CurrentUnits(
 [McpServerToolType]
 public class WeatherTools(IHttpClientFactory httpClientFactory)
 {
-    [McpServerTool(Name = "get_weather"), Description("查詢某個城市目前的天氣（氣溫、天氣狀況、風速）。")]
-    public async Task<string> GetWeatherAsync([Description("城市名稱，例如 台中、Tokyo")] string city, CancellationToken ct = default)
+    [McpServerTool(Name = "get_weather"), Description("查詢某個城市目前的天氣（氣溫、天氣狀況、風速）。城市請使用英文名稱。")]
+    public async Task<string> GetWeatherAsync([Description("城市的英文名稱，例如 Taichung、Taipei、Tokyo")] string city, CancellationToken ct = default)
     {
         city = (city ?? "").Trim();
         if (city.Length == 0) return "錯誤：請提供城市名稱";
@@ -42,7 +42,7 @@ public class WeatherTools(IHttpClientFactory httpClientFactory)
             $"/v1/search?name={Uri.EscapeDataString(city)}&count=1&language=zh&format=json", ct);
         if (geo.Error is not null) return $"錯誤：查詢城市失敗（{geo.Error}）";
         var place = geo.Value!.Results?.FirstOrDefault();
-        if (place is null) return $"錯誤：找不到城市 {city}";
+        if (place is null) return $"錯誤：找不到城市 {city}。天氣服務只認得英文城市名稱，請改用英文名稱重試（例如 Taichung、Taipei、Tokyo）";
 
         var weather = new RemoteApiClient(httpClientFactory.CreateClient("weather"));
         var lat = place.Latitude.ToString(CultureInfo.InvariantCulture);

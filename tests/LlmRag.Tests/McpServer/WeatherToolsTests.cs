@@ -59,7 +59,9 @@ public class WeatherToolsTests
 
         var text = await new WeatherTools(factory).GetWeatherAsync("不存在的城市");
 
-        Assert.Equal("錯誤：找不到城市 不存在的城市", text);
+        // 要提示模型改用英文名稱重試：Open-Meteo 只認英文名或完整的在地名（例如「臺中市」），查「台中」會落空
+        Assert.StartsWith("錯誤：找不到城市 不存在的城市", text);
+        Assert.Contains("英文", text);
     }
 
     [Fact]
