@@ -1,0 +1,36 @@
+# Ollama 跑在主機上（不在 Docker 內），容器透過 host.docker.internal 連它。
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: llmrag
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d llmrag"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  web:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      ConnectionStrings__Default: Host=db;Port=5432;Database=llmrag;Username=postgres;Password=${POSTGRES_PASSWORD:-postgres}
+      Ollama__Url: http://host.docker.internal:11434
+      Ollama__ChatModel: ${OLLAMA_CHAT_MODEL:-qwen3:30b-a3b}
+      Ollama__EmbeddingModel: ${OLLAMA_EMBEDDING_MODEL:-bge-m3}
+      McpServer__Dll: /app/mcp/LlmRag.McpServer.dll
+      McpServer__DocumentsApiUrl: http://localhost:8080
+    restart: unless-stopped
+
+volumes:
+  pgdata:

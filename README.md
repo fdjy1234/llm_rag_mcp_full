@@ -1,0 +1,145 @@
+# 本機 AI 知識助理（Ollama · RAG · MCP）
+
+用 .NET 10 把三樣技術串在一起的完整範例：**本機 LLM（Ollama）** 負責思考與回答，**RAG** 讓它依據你上傳的 `.md` / `.txt` 文件作答並標示來源，**MCP** 讓它呼叫外部工具（其中一組工具會再去呼叫遠端 Web API）。介面是 Blazor + MudBlazor，資料存在 PostgreSQL（pgvector），重啟後不會消失。
+
+## 架構
+
+```
+瀏覽器 (Blazor Server UI：知識庫 / 聊天)
+   │
+   ▼
+┌───────────────────────── Web (ASP.NET Core, :8080) ─────────────────────────┐
+│  DocumentService ── 切段 → bge-m3 向量化 → PostgreSQL(pgvector)             │
+│  SearchService   ── 向量搜尋 + 關鍵字搜尋 → RRF 合併排序                    │
+│  ChatService     ── qwen3 + 工具呼叫迴圈（串流輸出）                        │
+│  REST API        ── /api/documents、/api/search                            │
+└───────┬───────────────────────────────┬─────────────────────────────────────┘
+        │ HTTP                          │ stdio（子行程）
+        ▼                               ▼
+   Ollama（主機上）              MCP Server  ──HTTP──►  Web 的 /api/documents、/api/search
+   chat + embedding                  │                  Open-Meteo 天氣與地理編碼 API
+                                     └─ 工具：list_documents / read_document /
+                                              search_documents / get_weather / get_current_time
+```
+
+- Ollama **不在 Docker 裡**，執行在主機上；容器透過 `host.docker.internal:11434` 連它。
+- MCP Server 是 Web 啟動的子行程（stdio）。它本身不碰資料庫，而是透過 **遠端 Web API** 取得資料，所以日後把文件 API 換成別台機器也只要改網址。
+- 聊天時模型有兩種取得文件的方式：內建工具 `search_knowledge`（直接查資料庫），以及 MCP 的 `search_documents`（經 API 繞一圈）。
+
+## 前置需求
+
+1. [Docker Desktop](https://www.docker.com/products/docker-desktop/)
+2. [Ollama](https://ollama.com/)，並下載兩個模型：
+
+```powershell
+ollama pull qwen3:30b-a3b
+ollama pull bge-m3
+```
+
+> 硬體不夠跑 30B 模型時，可改用較小的模型，例如 `qwen3:8b`，並設定環境變數 `Ollama__ChatModel`（見下表）。需要支援工具呼叫（tools）的模型才能使用 MCP / 知識庫搜尋。
+
+## 啟動（Docker）
+
+```powershell
+docker compose up --build
+```
+
+開啟 <http://localhost:8080>。第一次建置會下載映像，需要幾分鐘。
+
+### 使用方式
+
+1. 左邊「知識庫」：把 `.md` / `.txt` 拖進虛線框（或點擊選檔，可多選，單檔上限 2 MB）。可先試 `docs/sample/` 裡的兩份範例文件。
+2. 狀態變成「就緒」後，右邊「聊天」就能依文件回答。試試：
+   - 「未拆封商品退貨期限幾天？」→ 呼叫 `搜尋知識庫`，答出 23 天並列出引用來源
+   - 「知識庫裡有哪些文件？」→ 呼叫 MCP 的 `list_documents`
+   - 「台中現在天氣如何？」→ 呼叫 MCP 的 `get_weather`
+3. 工具呼叫會以可展開的卡片顯示（參數與結果），回答下方可展開「引用來源」。
+4. 同名文件再上傳：內容相同會略過，內容不同會取代舊版。
+
+也可以用 API 上傳：
+
+```powershell
+curl.exe -F "file=@docs/sample/退貨與退款政策.md" http://localhost:8080/api/documents
+```
+
+## MCP 工具
+
+| 工具 | 說明 | 資料來源 |
+|---|---|---|
+| `list_documents` | 列出知識庫文件 | Web `GET /api/documents` |
+| `read_document` | 讀取單份文件全文（過長會截斷） | Web `GET /api/documents/{id}` |
+| `search_documents` | 語意＋關鍵字搜尋 | Web `GET /api/search` |
+| `get_weather` | 查某城市目前天氣 | Open-Meteo（免 API key） |
+| `get_current_time` | 取得目前時間 | 本機時鐘 |
+
+遠端呼叫都有逾時與重試；失敗時工具會回傳「錯誤：…」讓模型能向使用者說明，而不是整個聊天中斷。刻意**不提供**「呼叫任意網址」的通用工具，避免模型被誘導去打內網位址。
+
+## REST API
+
+| 方法 | 路徑 | 說明 |
+|---|---|---|
+| GET | `/api/documents` | 文件清單 |
+| GET | `/api/documents/{id}` | 單份文件（含全文） |
+| POST | `/api/documents` | 上傳（multipart 欄位 `file`）。201 新增、200 更新或未變更、400 格式不符、503 處理失敗 |
+| DELETE | `/api/documents/{id}` | 刪除 |
+| GET | `/api/search?q=&topK=` | 搜尋 |
+
+> 這個範例的 API **沒有身分驗證**，只適合在自己的電腦上跑。要對外開放前請先加上驗證（MCP 端已預留 `DOCUMENTS_API_KEY`）。
+
+## 設定
+
+以環境變數設定（巢狀用雙底線）。`docker-compose.yml` 已設好預設值。
+
+| 變數 | 預設 | 說明 |
+|---|---|---|
+| `ConnectionStrings__Default` | 見 compose | PostgreSQL 連線字串 |
+| `Ollama__Url` | `http://localhost:11434` | Ollama 位址（compose 內為 `http://host.docker.internal:11434`） |
+| `Ollama__ChatModel` | `qwen3:30b-a3b` | 聊天模型（需支援 tools） |
+| `Ollama__EmbeddingModel` | `bge-m3` | 向量模型（1024 維；換模型要重建資料庫） |
+| `McpServer__Dll` | 自動推算 | MCP Server 的 dll 路徑（compose 內為 `/app/mcp/LlmRag.McpServer.dll`） |
+| `McpServer__DocumentsApiUrl` | `http://localhost:8080` | MCP 要呼叫的文件 API 位址 |
+| `DOCUMENTS_API_KEY` | 空 | 選用；MCP 呼叫文件 API 時帶的 `X-Api-Key` |
+| `WEATHER_API_URL` / `GEOCODING_API_URL` | Open-Meteo | 天氣與地理編碼 API |
+| `REMOTE_API_TIMEOUT_SECONDS` | `10` | 遠端 API 逾時秒數 |
+
+## 疑難排解
+
+**畫面上方 Ollama 標籤是紅色／黃色**
+點它可以重新檢查，滑鼠移上去會看到原因。黃色代表缺少模型，照提示執行 `ollama pull`。
+
+**容器連不到主機上的 Ollama**
+Ollama 預設只聽 `127.0.0.1`，容器從外部連不到。請讓它聽所有網卡後重啟 Ollama：
+
+```powershell
+setx OLLAMA_HOST 0.0.0.0
+```
+
+（設定後要完全結束 Ollama 再重開。Windows 防火牆若詢問，請允許私人網路。）
+
+**第一次提問等很久**
+大模型第一次要載入記憶體（沒有 GPU 時更慢），之後會快很多。
+
+**MCP 標籤顯示不可用**
+聊天仍可使用知識庫搜尋。查看容器 log：`docker compose logs web`。
+
+## 本機開發（不經 Docker）
+
+```powershell
+# 只用 Docker 跑資料庫
+docker run -d --name llmrag-db -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=llmrag -p 5432:5432 pgvector/pgvector:pg17
+
+dotnet build
+dotnet run --project src/Web --launch-profile http     # http://localhost:5143
+dotnet test                                            # 需要 Docker（用 Testcontainers 起臨時資料庫）
+```
+
+專案結構：`src/Core`（資料模型、切段、搜尋）、`src/Web`（API、聊天、UI）、`src/McpServer`（MCP 工具與遠端 API 用戶端）、`tests/`。
+
+## 備份與還原
+
+資料都在 compose 的 `pgdata` volume。`docker compose down` 不會刪除它（**不要加 `-v`**）。
+
+```powershell
+docker compose exec db pg_dump -U postgres llmrag > backup.sql
+docker compose exec -T db psql -U postgres llmrag < backup.sql
+```

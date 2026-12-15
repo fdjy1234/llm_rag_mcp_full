@@ -1,0 +1,8 @@
+**/bin/
+**/obj/
+.git/
+.superpowers/
+.vs/
+docs/
+tests/
+*.md
