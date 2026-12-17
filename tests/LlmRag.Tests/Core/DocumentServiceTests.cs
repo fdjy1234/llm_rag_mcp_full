@@ -51,12 +51,43 @@ public class DocumentServiceTests(PostgresFixture pg)
     }
 
     [Fact]
+    public async Task Import_Markdown_ChunksByHeading_WithPathPrefix()
+    {
+        var (service, _, factory) = await CreateAsync();
+
+        var result = await service.ImportAsync("p.md", Utf8("# 保單\n### 第一條 定義\n名詞定義。\n### 第二條 範圍\n承保範圍。"));
+
+        Assert.Equal(2, result.ChunkCount);
+        await using var db = factory.CreateDbContext();
+        Assert.Equal(["保單 › 第一條 定義\n名詞定義。", "保單 › 第二條 範圍\n承保範圍。"],
+            await db.Chunks.OrderBy(c => c.Index).Select(c => c.Text).ToListAsync());
+    }
+
+    [Fact]
+    public async Task Import_DocumentChunkedByOlderVersion_IsRechunkedOnReupload()
+    {
+        var (service, _, factory) = await CreateAsync();
+        const string content = "# 保單\n### 第一條\n內容";
+        await using (var db = factory.CreateDbContext())
+        {
+            // 舊版只對內容算 hash（沒有切段版本）
+            var oldHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Utf8(content)));
+            db.Documents.Add(new Document { FileName = "p.md", Content = content, ContentHash = oldHash, Status = DocumentStatus.Ready, ChunkCount = 1 });
+            await db.SaveChangesAsync();
+        }
+
+        var result = await service.ImportAsync("p.md", Utf8(content));
+
+        Assert.Equal(ImportOutcome.Replaced, result.Outcome);
+    }
+
+    [Fact]
     public async Task Import_ChangedContent_ReplacesChunks()
     {
         var (service, _, factory) = await CreateAsync();
-        await service.ImportAsync("a.md", Utf8("舊的咖啡內容"));
+        await service.ImportAsync("a.txt", Utf8("舊的咖啡內容"));
 
-        var result = await service.ImportAsync("a.md", Utf8("新的退貨內容"));
+        var result = await service.ImportAsync("a.txt", Utf8("新的退貨內容"));
 
         Assert.Equal(ImportOutcome.Replaced, result.Outcome);
         await using var db = factory.CreateDbContext();

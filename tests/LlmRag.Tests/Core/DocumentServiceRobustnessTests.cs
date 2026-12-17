@@ -69,9 +69,9 @@ public class DocumentServiceRobustnessTests(PostgresFixture pg)
         var embedder = new GatedEmbedder("舊版");
         var service = new DocumentService(factory, embedder);
 
-        var v1 = service.ImportAsync("a.md", Utf8("舊版內容"));
+        var v1 = service.ImportAsync("a.txt", Utf8("舊版內容"));
         await embedder.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        var v2 = service.ImportAsync("a.md", Utf8("新版內容"));
+        var v2 = service.ImportAsync("a.txt", Utf8("新版內容"));
         await Task.Delay(300);                 // 讓 v2 有機會（在沒有保護時）搶先完成
         embedder.Release.SetResult();
         await Task.WhenAll(v1, v2).WaitAsync(TimeSpan.FromSeconds(20));

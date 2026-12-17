@@ -24,6 +24,12 @@ public class DocumentService(IDbContextFactory<AppDbContext> dbFactory, IEmbeddi
     private const int EmbeddingBatchSize = 16;
     private static readonly string[] AllowedExtensions = [".md", ".txt"];
 
+    /// <summary>
+    /// 切段方式的版本，會一起算進 ContentHash。改了切段方式就換這個值：
+    /// 之前匯入的文件重新上傳時就不會被當成「沒變」，而會用新方式重新切段。
+    /// </summary>
+    private const string ChunkingVersion = "md-headings-v1";
+
     // 同一個檔名同時只允許一個匯入（單一執行個體的示範用；多執行個體要改成資料庫的 advisory lock）
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> NameLocks = new(StringComparer.OrdinalIgnoreCase);
 
@@ -40,7 +46,7 @@ public class DocumentService(IDbContextFactory<AppDbContext> dbFactory, IEmbeddi
 
     private async Task<ImportResult> ImportCoreAsync(string name, string content, CancellationToken ct)
     {
-        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content)));
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(ChunkingVersion + "\n" + content)));
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var doc = await db.Documents.FirstOrDefaultAsync(d => d.FileName == name, ct);
@@ -70,7 +76,7 @@ public class DocumentService(IDbContextFactory<AppDbContext> dbFactory, IEmbeddi
         // 任何失敗（含呼叫端取消、寫入資料庫失敗）都要把文件標成 Failed，不能停在「處理中」。
         try
         {
-            var chunks = await EmbedAsync(doc.Id, TextChunker.Split(content), ct);
+            var chunks = await EmbedAsync(doc.Id, Chunk(name, content), ct);
             db.Chunks.AddRange(chunks);
             doc.ChunkCount = chunks.Count;
             doc.Status = DocumentStatus.Ready;
@@ -124,6 +130,12 @@ public class DocumentService(IDbContextFactory<AppDbContext> dbFactory, IEmbeddi
                 .SetProperty(d => d.Status, DocumentStatus.Failed)
                 .SetProperty(d => d.Error, "處理被中斷，請重新上傳。"));
     }
+
+    /// <summary>.md 依標題（條文）切段並加上位置前綴；.txt 沒有結構，照固定長度切。</summary>
+    private static IReadOnlyList<string> Chunk(string fileName, string content) =>
+        fileName.EndsWith(".md", StringComparison.OrdinalIgnoreCase)
+            ? MarkdownChunker.Split(content, fileName)
+            : TextChunker.Split(content);
 
     private async Task<List<DocumentChunk>> EmbedAsync(Guid documentId, IReadOnlyList<string> texts, CancellationToken ct)
     {
