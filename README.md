@@ -4,22 +4,38 @@
 
 ## 架構
 
-```
-瀏覽器 (Blazor Server UI：知識庫 / 聊天)
-   │
-   ▼
-┌───────────────────────── Web (ASP.NET Core, :8080) ─────────────────────────┐
-│  DocumentService ── 切段 → bge-m3 向量化 → PostgreSQL(pgvector)             │
-│  SearchService   ── 向量搜尋 + 關鍵字搜尋 → RRF 合併排序                    │
-│  ChatService     ── qwen3 + 工具呼叫迴圈（串流輸出）                        │
-│  REST API        ── /api/documents、/api/search                            │
-└───────┬───────────────────────────────┬─────────────────────────────────────┘
-        │ HTTP                          │ stdio（子行程）
-        ▼                               ▼
-   Ollama（主機上）              MCP Server  ──HTTP──►  Web 的 /api/documents、/api/search
-   chat + embedding                  │                  Open-Meteo 天氣與地理編碼 API
-                                     └─ 工具：list_documents / read_document /
-                                              search_documents / get_weather / get_current_time
+```mermaid
+flowchart TB
+    Browser["瀏覽器<br/>知識庫 / MCP 工具 / 聊天"]
+
+    subgraph Docker["Docker Compose"]
+        subgraph Web["web 容器（ASP.NET Core + Blazor Server，:8080）"]
+            Chat["ChatService<br/>qwen3 + 工具呼叫迴圈（串流輸出）"]
+            Api["REST API<br/>/api/documents、/api/search"]
+            Docs["DocumentService<br/>切段 → bge-m3 向量化"]
+            Search["SearchService<br/>向量 + 關鍵字搜尋 → RRF 合併排序"]
+            Mcp["MCP Server（子行程）<br/>list_documents / read_document / search_documents<br/>get_weather / get_current_time"]
+        end
+        Db[("PostgreSQL + pgvector")]
+    end
+
+    Ollama["Ollama（主機上，不在 Docker 裡）<br/>qwen3 聊天 / bge-m3 embedding"]
+    Meteo["Open-Meteo<br/>天氣與地理編碼 API"]
+
+    Browser -->|提問| Chat
+    Browser -->|上傳與管理文件| Docs
+    Chat -->|內建工具 search_knowledge| Search
+    Chat <-->|MCP · stdio| Mcp
+    Mcp -->|HTTP| Api
+    Mcp -->|HTTPS| Meteo
+    Api --> Docs
+    Api --> Search
+    Docs --> Db
+    Search --> Db
+    Chat -->|對話紀錄| Db
+    Chat -->|聊天| Ollama
+    Docs -->|embedding| Ollama
+    Search -->|embedding| Ollama
 ```
 
 - Ollama **不在 Docker 裡**，執行在主機上；容器透過 `host.docker.internal:11434` 連它。
