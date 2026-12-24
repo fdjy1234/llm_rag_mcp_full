@@ -1,6 +1,8 @@
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using LlmRag.Core.Data;
+using LlmRag.Core.Rag.Import;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
 using Pgvector;
@@ -11,19 +13,16 @@ public enum ImportOutcome { Created, Replaced, Unchanged, Failed }
 
 public record ImportResult(Guid DocumentId, ImportOutcome Outcome, int ChunkCount, string? Error = null);
 
-/// <summary>檔案本身不合規定（副檔名、大小、編碼、空白）。此時資料庫不會有任何變動。</summary>
-public class ImportException(string message) : Exception(message);
+public record QueuedImport(Guid DocumentId, bool IsNew, bool Unchanged, int ChunkCount);
 
 /// <summary>
-/// 文件匯入：驗證 → 切段 → embedding → 存入資料庫。
+/// 文件匯入：驗證並轉成文字 → 存成待處理 → 切段 → embedding → 換上新段落。
 /// 同檔名同內容不會重算；內容改變時，新段落全部算好才一次換掉舊版，失敗就繼續使用舊版（原因記在 Error）。
 /// 沒有舊版可用時，失敗的文件會標成 Failed 且不留半套段落。
 /// </summary>
 public class DocumentService(IDbContextFactory<AppDbContext> dbFactory, IEmbeddingGenerator<string, Embedding<float>> embedder)
 {
-    public const int MaxBytes = 2 * 1024 * 1024;
     private const int EmbeddingBatchSize = 16;
-    private static readonly string[] AllowedExtensions = [".md", ".txt"];
 
     /// <summary>
     /// 切段方式的版本，會一起算進 ContentHash。改了切段方式就換這個值：
@@ -31,90 +30,162 @@ public class DocumentService(IDbContextFactory<AppDbContext> dbFactory, IEmbeddi
     /// </summary>
     private const string ChunkingVersion = "md-headings-v1";
 
-    // 同一個檔名同時只允許一個匯入（單一執行個體的示範用；多執行個體要改成資料庫的 advisory lock）
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> NameLocks = new(StringComparer.OrdinalIgnoreCase);
+    // 同一個檔名、同一份文件同時只允許一個動作（單一執行個體的示範用；多執行個體要改成資料庫的 advisory lock）
+    private static readonly ConcurrentDictionary<string, SemaphoreSlim> NameLocks = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> ProcessLocks = new();
 
+    /// <summary>匯入並等到處理完成（給 API 與 eval 用；網頁用 QueueAsync 加背景處理）。</summary>
     public async Task<ImportResult> ImportAsync(string fileName, byte[] bytes, CancellationToken ct = default)
     {
+        var queued = await QueueAsync(fileName, bytes, ct);
+        if (queued.Unchanged) return new ImportResult(queued.DocumentId, ImportOutcome.Unchanged, queued.ChunkCount);
+
+        var result = await ProcessAsync(queued.DocumentId, keepPendingOnCancel: false, ct);
+        return result.Outcome == ImportOutcome.Failed ? result
+            : result with { Outcome = queued.IsNew ? ImportOutcome.Created : ImportOutcome.Replaced };
+    }
+
+    /// <summary>驗證並轉成文字後存成「待處理」就返回，之後由 ProcessAsync 處理。檔案不合規定時丟出 ImportException，資料庫不變。</summary>
+    public async Task<QueuedImport> QueueAsync(string fileName, byte[] bytes, CancellationToken ct = default)
+    {
         var name = Path.GetFileName(fileName.Replace('\\', '/'));
-        var content = Validate(name, bytes);
+        var content = await Task.Run(() => DocumentConverter.ToText(name, bytes), ct);   // 大型 PDF 要算好幾秒，不要卡住畫面
+        var hash = Hash(content);
 
         var gate = NameLocks.GetOrAdd(name, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct);
-        try { return await ImportCoreAsync(name, content, ct); }
+        try
+        {
+            await using var db = await dbFactory.CreateDbContextAsync(ct);
+            var doc = await db.Documents.FirstOrDefaultAsync(d => d.FileName == name, ct);
+            if (doc is { Status: DocumentStatus.Ready } && doc.ContentHash == hash)
+            {
+                doc.Error = null;   // 可能留有上次更新失敗的訊息
+                (doc.PendingContent, doc.PendingHash) = (null, null);
+                await db.SaveChangesAsync(ct);
+                return new QueuedImport(doc.Id, IsNew: false, Unchanged: true, doc.ChunkCount);
+            }
+
+            var isNew = doc is null;
+            if (doc is null)
+            {
+                doc = new Document { FileName = name };
+                db.Documents.Add(doc);
+            }
+            SetPending(doc, content, hash);
+            await db.SaveChangesAsync(ct);
+            return new QueuedImport(doc.Id, isNew, Unchanged: false, doc.ChunkCount);
+        }
         finally { gate.Release(); }
     }
 
-    private async Task<ImportResult> ImportCoreAsync(string name, string content, CancellationToken ct)
+    /// <summary>用已儲存的內容重新切段與向量化（例如切段方式改版、換了 embedding 模型，或上次處理失敗）。找不到文件時回傳 false。</summary>
+    public async Task<bool> QueueReindexAsync(Guid id, CancellationToken ct = default)
     {
-        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(ChunkingVersion + "\n" + content)));
-
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var doc = await db.Documents.FirstOrDefaultAsync(d => d.FileName == name, ct);
-
-        // 已有可用的舊版：在新版完全準備好之前都不動它，搜尋可以繼續使用
-        var hasUsableVersion = doc is { Status: DocumentStatus.Ready };
-        if (hasUsableVersion && doc!.ContentHash == hash)
+        var doc = await db.Documents.FirstOrDefaultAsync(d => d.Id == id, ct);
+        if (doc is null) return false;
+        if (doc.PendingHash is null)   // 已經在排隊的，處理完自然就是最新的
         {
-            doc.Error = null;   // 可能留有上次更新失敗的訊息
-            await db.SaveChangesAsync(ct);
-            return new ImportResult(doc.Id, ImportOutcome.Unchanged, doc.ChunkCount);
-        }
-
-        // 第一步：沒有舊版可用時，先把文件存成「處理中」（讓畫面立刻看得到它）
-        var isNew = doc is null;
-        if (doc is null)
-        {
-            doc = new Document { FileName = name };
-            db.Documents.Add(doc);
-        }
-        if (!hasUsableVersion)
-        {
-            doc.ContentHash = hash;
-            doc.Content = content;
-            doc.Status = DocumentStatus.Processing;
-            doc.Error = null;
-            doc.ChunkCount = 0;
+            SetPending(doc, doc.Content, Hash(doc.Content));
             await db.SaveChangesAsync(ct);
         }
+        return true;
+    }
 
-        // 第二、三步：切段 + embedding，再用同一個交易刪掉舊段落、寫入新段落並標成 Ready。
-        // 任何失敗（含呼叫端取消、寫入資料庫失敗）都要記下原因，不能停在「處理中」。
+    private static string Hash(string content) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(ChunkingVersion + "\n" + content)));
+
+    private static void SetPending(Document doc, string content, string hash)
+    {
+        (doc.PendingContent, doc.PendingHash) = (content, hash);
+        (doc.ProcessedChunks, doc.TotalChunks) = (0, 0);
+        doc.Error = null;
+        if (doc.Status == DocumentStatus.Ready) return;   // 已有可用的舊版：新版完全準備好之前都不動它，搜尋可以繼續使用
+
+        doc.Status = DocumentStatus.Processing;
+        (doc.Content, doc.ContentHash, doc.ChunkCount) = (content, hash, 0);
+    }
+
+    public async Task<IReadOnlyList<Guid>> GetPendingIdsAsync()
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        return await db.Documents.Where(d => d.PendingHash != null).OrderBy(d => d.CreatedAt).Select(d => d.Id).ToListAsync();
+    }
+
+    /// <summary>處理一份待處理的文件。ct 取消時（程式關閉）保留待處理的內容，下次啟動可以接著做。</summary>
+    public Task<ImportResult> ProcessAsync(Guid id, CancellationToken ct = default) => ProcessAsync(id, keepPendingOnCancel: true, ct);
+
+    private async Task<ImportResult> ProcessAsync(Guid id, bool keepPendingOnCancel, CancellationToken ct)
+    {
+        var gate = ProcessLocks.GetOrAdd(id, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(CancellationToken.None);   // 等待時不取消：輪到自己後，取消會走下面的流程，才不會留下沒人處理的內容
         try
         {
-            var chunks = await EmbedAsync(doc.Id, Chunk(name, content), ct);
-            await using var transaction = await db.Database.BeginTransactionAsync(ct);
-            await db.Chunks.Where(c => c.DocumentId == doc.Id).ExecuteDeleteAsync(ct);
-            db.Chunks.AddRange(chunks);
-            doc.ContentHash = hash;
-            doc.Content = content;
-            doc.ChunkCount = chunks.Count;
-            doc.Status = DocumentStatus.Ready;
-            doc.Error = null;
-            await db.SaveChangesAsync(ct);
-            await transaction.CommitAsync(ct);
-            return new ImportResult(doc.Id, isNew ? ImportOutcome.Created : ImportOutcome.Replaced, chunks.Count);
-        }
-        catch (Exception ex)
-        {
-            var message = ex is OperationCanceledException ? "處理被中斷，請重新上傳。" : ex.Message;
-            db.ChangeTracker.Clear();
-            var failed = db.Documents.Where(d => d.Id == doc.Id);
-            if (hasUsableVersion)
+            while (true)
             {
-                message = $"更新失敗，仍使用上一版：{message}";
-                await failed.ExecuteUpdateAsync(s => s.SetProperty(d => d.Error, message), CancellationToken.None);
+                await using var db = await dbFactory.CreateDbContextAsync(CancellationToken.None);
+                var doc = await db.Documents.AsNoTracking().FirstOrDefaultAsync(d => d.Id == id, CancellationToken.None);
+                if (doc is null) return new ImportResult(id, ImportOutcome.Failed, 0, "文件已被刪除。");
+                if (doc.PendingHash is null)
+                    return doc.Error is null
+                        ? new ImportResult(id, ImportOutcome.Replaced, doc.ChunkCount)
+                        : new ImportResult(id, ImportOutcome.Failed, 0, doc.Error);
+
+                // 處理途中可能又上傳了新內容或刪除文件。兩者都會讓「PendingHash 仍是這次的內容」不成立，這次的結果就作廢、重新讀取。
+                try
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (await EmbedAsync(doc, ct) is { } chunks) await ReplaceChunksAsync(doc, chunks, ct);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested && keepPendingOnCancel) { throw; }
+                catch (Exception ex)
+                {
+                    // 任何失敗（含呼叫端取消、寫入資料庫失敗）都要記下原因，不能停在「處理中」
+                    var cancelled = ex is OperationCanceledException && ct.IsCancellationRequested;
+                    await MarkFailedAsync(doc, cancelled ? "處理被中斷，請重新上傳。" : ex.Message);
+                    if (cancelled) throw;
+                }
             }
-            else
-            {
-                await failed.ExecuteUpdateAsync(s => s
-                    .SetProperty(d => d.Status, DocumentStatus.Failed)
-                    .SetProperty(d => d.Error, message)
-                    .SetProperty(d => d.ChunkCount, 0), CancellationToken.None);
-            }
-            if (ex is OperationCanceledException) throw;
-            return new ImportResult(doc.Id, ImportOutcome.Failed, 0, message);
         }
+        finally { gate.Release(); }
+    }
+
+    private static IQueryable<Document> StillPending(AppDbContext db, Document doc) =>
+        db.Documents.Where(d => d.Id == doc.Id && d.PendingHash == doc.PendingHash);
+
+    /// <summary>用同一個交易換掉舊段落並標成 Ready。</summary>
+    private async Task ReplaceChunksAsync(Document doc, List<DocumentChunk> chunks, CancellationToken ct)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var updated = await StillPending(db, doc).ExecuteUpdateAsync(s => s
+            .SetProperty(d => d.Content, doc.PendingContent)
+            .SetProperty(d => d.ContentHash, doc.PendingHash)
+            .SetProperty(d => d.ChunkCount, chunks.Count)
+            .SetProperty(d => d.Status, DocumentStatus.Ready)
+            .SetProperty(d => d.Error, (string?)null)
+            .SetProperty(d => d.PendingContent, (string?)null)
+            .SetProperty(d => d.PendingHash, (string?)null), ct);
+        if (updated == 0) return;
+
+        await db.Chunks.Where(c => c.DocumentId == doc.Id).ExecuteDeleteAsync(ct);
+        db.Chunks.AddRange(chunks);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+    }
+
+    private async Task MarkFailedAsync(Document doc, string reason)
+    {
+        var hasUsableVersion = doc.Status == DocumentStatus.Ready;
+        var message = hasUsableVersion ? $"更新失敗，仍使用上一版：{reason}" : reason;
+        var status = hasUsableVersion ? DocumentStatus.Ready : DocumentStatus.Failed;
+        await using var db = await dbFactory.CreateDbContextAsync(CancellationToken.None);
+        await StillPending(db, doc).ExecuteUpdateAsync(s => s
+            .SetProperty(d => d.Status, status)
+            .SetProperty(d => d.Error, message)
+            .SetProperty(d => d.PendingContent, (string?)null)
+            .SetProperty(d => d.PendingHash, (string?)null), CancellationToken.None);
     }
 
     public async Task<IReadOnlyList<Document>> ListAsync()
@@ -126,6 +197,7 @@ public class DocumentService(IDbContextFactory<AppDbContext> dbFactory, IEmbeddi
             {
                 Id = d.Id, FileName = d.FileName, ContentHash = d.ContentHash, Status = d.Status,
                 Error = d.Error, ChunkCount = d.ChunkCount, CreatedAt = d.CreatedAt,
+                PendingHash = d.PendingHash, ProcessedChunks = d.ProcessedChunks, TotalChunks = d.TotalChunks,
             })
             .ToListAsync();
     }
@@ -142,69 +214,51 @@ public class DocumentService(IDbContextFactory<AppDbContext> dbFactory, IEmbeddi
         return await db.Documents.Where(d => d.Id == id).ExecuteDeleteAsync() > 0;
     }
 
-    /// <summary>程式在處理途中被關掉時，文件會停在「處理中」；啟動時把它們標成失敗，使用者可重新上傳。</summary>
+    /// <summary>停在「處理中」卻沒有待處理內容的文件（舊版程式在處理途中被關掉）無法接著做；啟動時標成失敗，讓使用者重試。</summary>
     public async Task<int> MarkInterruptedAsFailedAsync()
     {
         await using var db = await dbFactory.CreateDbContextAsync();
-        return await db.Documents.Where(d => d.Status == DocumentStatus.Processing)
+        return await db.Documents.Where(d => d.Status == DocumentStatus.Processing && d.PendingHash == null)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(d => d.Status, DocumentStatus.Failed)
                 .SetProperty(d => d.Error, "處理被中斷，請重新上傳。"));
     }
 
-    /// <summary>.md 依標題（條文）切段並加上位置前綴；.txt 沒有結構，照固定長度切。</summary>
-    private static IReadOnlyList<string> Chunk(string fileName, string content) =>
-        fileName.EndsWith(".md", StringComparison.OrdinalIgnoreCase)
-            ? MarkdownChunker.Split(content, fileName)
-            : TextChunker.Split(content);
+    /// <summary>有結構的格式依標題（條文）切段並加上位置前綴；.txt 沒有結構，照固定長度切。</summary>
+    private static IReadOnlyList<TextChunk> Chunk(string fileName, string content) =>
+        fileName.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)
+            ? TextChunker.Split(content).Select(t => new TextChunk(t)).ToList()
+            : MarkdownChunker.SplitPages(content, fileName);
 
-    private async Task<List<DocumentChunk>> EmbedAsync(Guid documentId, IReadOnlyList<string> texts, CancellationToken ct)
+    /// <summary>切段並計算 embedding，每批更新一次進度。途中內容被換掉或文件被刪除時回傳 null。</summary>
+    private async Task<List<DocumentChunk>?> EmbedAsync(Document doc, CancellationToken ct)
     {
+        var texts = Chunk(doc.FileName, doc.PendingContent!);
         var chunks = new List<DocumentChunk>(texts.Count);
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
         for (var offset = 0; offset < texts.Count; offset += EmbeddingBatchSize)
         {
+            var processed = offset;
+            var updated = await StillPending(db, doc).ExecuteUpdateAsync(s => s
+                .SetProperty(d => d.ProcessedChunks, processed).SetProperty(d => d.TotalChunks, texts.Count), ct);
+            if (updated == 0) return null;
+
             var batch = texts.Skip(offset).Take(EmbeddingBatchSize).ToList();
-            var embeddings = await embedder.GenerateAsync(batch, cancellationToken: ct);
+            var embeddings = await embedder.GenerateAsync(batch.Select(c => c.Text), cancellationToken: ct);
             if (embeddings.Count != batch.Count)
                 throw new InvalidOperationException("embedding 模型回傳的數量與段落數不符。");
             for (var i = 0; i < batch.Count; i++)
             {
                 chunks.Add(new DocumentChunk
                 {
-                    DocumentId = documentId,
+                    DocumentId = doc.Id,
                     Index = offset + i,
-                    Text = batch[i],
+                    Text = batch[i].Text,
+                    Page = batch[i].Page,
                     Embedding = new Vector(embeddings[i].Vector.ToArray()),
                 });
             }
         }
         return chunks;
-    }
-
-    /// <summary>檢查檔名、大小、編碼與內容，回傳去除 BOM 後的文字。</summary>
-    private static string Validate(string fileName, byte[] bytes)
-    {
-        if (!AllowedExtensions.Contains(Path.GetExtension(fileName), StringComparer.OrdinalIgnoreCase))
-            throw new ImportException("只支援 .md 與 .txt 檔案。");
-        if (bytes.Length > MaxBytes)
-            throw new ImportException("檔案超過 2 MB 上限。");
-
-        string content;
-        try
-        {
-            var span = bytes.AsSpan();
-            if (span.StartsWith((ReadOnlySpan<byte>)[0xEF, 0xBB, 0xBF])) span = span[3..];
-            content = new UTF8Encoding(false, throwOnInvalidBytes: true).GetString(span);
-        }
-        catch (DecoderFallbackException)
-        {
-            throw new ImportException("檔案不是有效的 UTF-8 文字。");
-        }
-
-        if (content.Contains('\0'))   // PostgreSQL 的 text 欄位不接受 NUL，這代表檔案其實是二進位
-            throw new ImportException("檔案不是有效的文字檔（含有二進位內容）。");
-        if (string.IsNullOrWhiteSpace(content))
-            throw new ImportException("檔案內容是空的。");
-        return content;
     }
 }

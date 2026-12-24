@@ -7,8 +7,7 @@ namespace LlmRag.Web.Infrastructure;
 public static class DatabaseInitializer
 {
     /// <summary>
-    /// 建立資料表（若不存在）並收拾上次中斷的處理。資料庫剛啟動時可能還連不上，所以會重試。
-    /// 這裡用 EnsureCreated 而不是 migration：示範專案夠用，但之後若改資料表結構，需要自己處理舊資料。
+    /// 建立或升級資料表，並收拾上次中斷的處理。資料庫剛啟動時可能還連不上，所以會重試。
     /// </summary>
     public static async Task InitializeAsync(IServiceProvider services, ILogger logger)
     {
@@ -19,7 +18,7 @@ public static class DatabaseInitializer
             try
             {
                 await using var db = await dbFactory.CreateDbContextAsync();
-                await db.Database.EnsureCreatedAsync();
+                await DatabaseMigrator.MigrateAsync(db);
                 break;
             }
             catch (Exception ex) when (attempt < maxAttempts)

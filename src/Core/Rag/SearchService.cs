@@ -6,7 +6,11 @@ using Pgvector.EntityFrameworkCore;
 
 namespace LlmRag.Core.Rag;
 
-public record SearchResult(Guid DocumentId, string FileName, int ChunkIndex, string Text, double Score);
+public record SearchResult(Guid DocumentId, string FileName, int ChunkIndex, string Text, double Score, int? Page = null)
+{
+    /// <summary>給人看的位置：有頁碼就用頁碼，否則用段落序號。</summary>
+    public string Location() => Page is { } page ? $"第 {page} 頁" : $"第 {ChunkIndex + 1} 段";
+}
 
 /// <summary>
 /// 混合搜尋：向量（語意相近）+ 關鍵字（字面命中），兩份排名用 RRF 合併。
@@ -33,12 +37,12 @@ public class SearchService(IDbContextFactory<AppDbContext> dbFactory, IEmbedding
         var ids = merged.Select(m => m.Id).ToList();
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var rows = await db.Chunks.Where(c => ids.Contains(c.Id))
-            .Select(c => new { c.Id, c.DocumentId, c.Document.FileName, c.Index, c.Text })
+            .Select(c => new { c.Id, c.DocumentId, c.Document.FileName, c.Index, c.Text, c.Page })
             .ToDictionaryAsync(c => c.Id, ct);
 
         return merged
             .Select(m => (m, rows[m.Id]))
-            .Select(x => new SearchResult(x.Item2.DocumentId, x.Item2.FileName, x.Item2.Index, x.Item2.Text, x.m.Score))
+            .Select(x => new SearchResult(x.Item2.DocumentId, x.Item2.FileName, x.Item2.Index, x.Item2.Text, x.m.Score, x.Item2.Page))
             .ToList();
     }
 

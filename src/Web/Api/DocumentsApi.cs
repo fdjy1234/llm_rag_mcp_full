@@ -1,5 +1,6 @@
 using LlmRag.Core.Data;
 using LlmRag.Core.Rag;
+using LlmRag.Core.Rag.Import;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 
@@ -19,7 +20,7 @@ public record ErrorDto(string Error);
 /// </summary>
 public static class DocumentsApi
 {
-    private const int RequestLimitBytes = 3 * 1024 * 1024;   // 比 2 MB 檔案上限多一點給 multipart 外框
+    private const int RequestLimitBytes = DocumentConverter.MaxBytes + 1024 * 1024;   // 比 20 MB 檔案上限多一點給 multipart 外框
 
     public static IEndpointRouteBuilder MapDocumentsApi(this IEndpointRouteBuilder routes)
     {

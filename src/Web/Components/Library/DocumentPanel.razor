@@ -1,5 +1,6 @@
 @implements IDisposable
 @inject DocumentService Docs
+@inject LlmRag.Web.Infrastructure.ImportQueue Queue
 @inject ISnackbar Snackbar
 @inject IDialogService Dialogs
 
@@ -16,13 +17,13 @@
 <div class="panel-body">
     <div class="upload-wrap" @ondragenter="@(() => _dragging = true)" @ondragleave="@(() => _dragging = false)" @ondrop="@(() => _dragging = false)">
         <MudFileUpload T="IReadOnlyList<IBrowserFile>" @ref="_upload" OnFilesChanged="OnFilesChangedAsync"
-                       Accept=".md,.txt" MaximumFileCount="20" Hidden="false"
+                       Accept="@string.Join(',', DocumentConverter.Extensions)" MaximumFileCount="20" Hidden="false"
                        InputClass="upload-input">
             <CustomContent>
                 <div class="upload-zone @(_dragging ? "is-dragging" : "")">
                     <MudIcon Icon="@Icons.Material.Outlined.UploadFile" Size="Size.Large" Color="Color.Primary" />
-                    <div class="upload-title">拖放 .md 或 .txt 檔案到這裡</div>
-                    <div class="muted upload-hint">或點擊選擇檔案 · 單檔上限 2 MB · 可一次選多個</div>
+                    <div class="upload-title">拖放 PDF、Word、.md 或 .txt 到這裡</div>
+                    <div class="muted upload-hint">或點擊選擇檔案 · PDF 與 .docx 上限 20 MB，文字檔 2 MB · 可一次選多個</div>
                 </div>
             </CustomContent>
         </MudFileUpload>
@@ -33,7 +34,7 @@
         <div class="upload-progress" role="status">
             <MudProgressCircular Indeterminate="true" Size="Size.Small" Style="width:18px;height:18px" />
             <span class="ellipsis">@name</span>
-            <span class="muted">處理中（切段與向量化）…</span>
+            <span class="muted">上傳與讀取中…</span>
         </div>
     }
 
@@ -61,6 +62,14 @@
                         <div class="muted doc-meta">
                             @doc.ChunkCount 段 · @doc.CreatedAt.ToLocalTime().ToString("MM/dd HH:mm")
                         </div>
+                        @if (doc.IsProcessing)
+                        {
+                            <div class="doc-progress">
+                                <MudProgressLinear Color="Color.Primary" Rounded="true" Indeterminate="@(doc.TotalChunks == 0)"
+                                                   Max="@Math.Max(1, doc.TotalChunks)" Value="@doc.ProcessedChunks" aria-label="@($"{doc.FileName} 處理進度")" />
+                                <span class="muted">@Progress(doc)</span>
+                            </div>
+                        }
                         @if (doc.Status == DocumentStatus.Failed || doc.Error is not null)
                         {
                             <div class="doc-error">@(doc.Error ?? "處理失敗")</div>
@@ -69,6 +78,9 @@
                     <div class="doc-side">
                         @switch (doc.Status)
                         {
+                            case DocumentStatus.Ready when doc.IsProcessing:
+                                <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Outlined">更新中</MudChip>
+                                break;
                             case DocumentStatus.Ready:
                                 <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Outlined">就緒</MudChip>
                                 break;
@@ -80,10 +92,10 @@
                                 break;
                         }
                         <div class="doc-actions">
-                            @if (doc.Status == DocumentStatus.Failed)
+                            @if (!doc.IsProcessing)
                             {
-                                <MudTooltip Text="重新處理">
-                                    <MudIconButton Icon="@Icons.Material.Outlined.Replay" Size="Size.Small" OnClick="() => RetryAsync(doc)" aria-label="@($"重新處理 {doc.FileName}")" />
+                                <MudTooltip Text="重新索引">
+                                    <MudIconButton Icon="@Icons.Material.Outlined.Replay" Size="Size.Small" OnClick="() => ReindexAsync(doc)" aria-label="@($"重新索引 {doc.FileName}")" />
                                 </MudTooltip>
                             }
                             <MudTooltip Text="檢視內容">
@@ -106,6 +118,7 @@
     private MudFileUpload<IReadOnlyList<IBrowserFile>>? _upload;
     private IReadOnlyList<Document> _docs = [];
     private readonly List<string> _uploading = [];
+    private readonly HashSet<Guid> _watching = [];   // 在這個頁面排入的文件，完成時要通知
     private bool _loading = true;
     private bool _dragging;
     private Timer? _timer;
@@ -117,7 +130,7 @@
     protected override async Task OnInitializedAsync()
     {
         await LoadAsync();
-        // 文件可能在別處處理（例如另一個分頁或 API 上傳），有「處理中」的就定時更新
+        // 文件在背景處理（也可能來自另一個分頁或 API），有「處理中」的就定時更新
         _timer = new Timer(_ => InvokeAsync(PollAsync), null, TimeSpan.FromSeconds(PollSeconds), TimeSpan.FromSeconds(PollSeconds));
     }
 
@@ -125,11 +138,25 @@
     {
         _docs = await Docs.ListAsync();
         _loading = false;
+        foreach (var doc in _docs.Where(d => !d.IsProcessing && _watching.Remove(d.Id)))
+        {
+            if (doc.Error is null) Snackbar.Add($"「{doc.FileName}」處理完成（{doc.ChunkCount} 段）", Severity.Success);
+            else Snackbar.Add($"「{doc.FileName}」處理失敗：{doc.Error}", Severity.Error);
+        }
+    }
+
+    private static string Progress(Document doc) =>
+        doc.TotalChunks == 0 ? "排隊中…" : $"向量化 {doc.ProcessedChunks} / {doc.TotalChunks} 段";
+
+    private void Enqueue(Guid id)
+    {
+        _watching.Add(id);
+        Queue.Enqueue(id);
     }
 
     private async Task PollAsync()
     {
-        if (_docs.All(d => d.Status != DocumentStatus.Processing)) return;
+        if (!_docs.Any(d => d.IsProcessing)) return;
         await LoadAsync();
         StateHasChanged();
     }
@@ -148,18 +175,20 @@
         StateHasChanged();
         try
         {
-            await using var stream = file.OpenReadStream(maxAllowedSize: DocumentService.MaxBytes + 1);
+            await using var stream = file.OpenReadStream(maxAllowedSize: DocumentConverter.MaxBytes + 1);
             using var buffer = new MemoryStream();
             await stream.CopyToAsync(buffer);
-            Report(file.Name, await Docs.ImportAsync(file.Name, buffer.ToArray()));
+            var queued = await Docs.QueueAsync(file.Name, buffer.ToArray());
+            if (queued.Unchanged) Snackbar.Add($"「{file.Name}」內容沒有變更，已略過", Severity.Info);
+            else Enqueue(queued.DocumentId);
         }
         catch (ImportException ex)
         {
-            Snackbar.Add($"{file.Name}：{ex.Message}", Severity.Warning);
+            NotifyRejected($"{file.Name}：{ex.Message}");
         }
         catch (IOException)
         {
-            Snackbar.Add($"{file.Name}：檔案超過 2 MB 上限。", Severity.Warning);
+            NotifyRejected($"{file.Name}：檔案超過 20 MB 上限。");
         }
         catch (Exception ex)
         {
@@ -172,41 +201,13 @@
         }
     }
 
-    private void Report(string fileName, ImportResult result)
-    {
-        switch (result.Outcome)
-        {
-            case ImportOutcome.Created:
-                Snackbar.Add($"已加入「{fileName}」（{result.ChunkCount} 段）", Severity.Success);
-                break;
-            case ImportOutcome.Replaced:
-                Snackbar.Add($"已更新「{fileName}」（{result.ChunkCount} 段）", Severity.Success);
-                break;
-            case ImportOutcome.Unchanged:
-                Snackbar.Add($"「{fileName}」內容沒有變更，已略過", Severity.Info);
-                break;
-            default:
-                Snackbar.Add($"「{fileName}」處理失敗：{result.Error}", Severity.Error);
-                break;
-        }
-    }
+    /// <summary>被退回的檔案不會出現在清單上，這則訊息是唯一的說明，所以留到使用者自己關掉。</summary>
+    private void NotifyRejected(string message) => Snackbar.Add(message, Severity.Warning, o => o.RequireInteraction = true);
 
-    private async Task RetryAsync(Document doc)
+    private async Task ReindexAsync(Document doc)
     {
-        var full = await Docs.GetAsync(doc.Id);
-        if (full is null) { await LoadAsync(); return; }
-
-        _uploading.Add(doc.FileName);
-        StateHasChanged();
-        try
-        {
-            Report(doc.FileName, await Docs.ImportAsync(full.FileName, System.Text.Encoding.UTF8.GetBytes(full.Content)));
-        }
-        finally
-        {
-            _uploading.Remove(doc.FileName);
-            await LoadAsync();
-        }
+        if (await Docs.QueueReindexAsync(doc.Id)) Enqueue(doc.Id);
+        await LoadAsync();
     }
 
     private async Task ViewAsync(Document doc)

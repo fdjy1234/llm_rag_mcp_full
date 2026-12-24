@@ -1,6 +1,6 @@
 # 本機 AI 知識助理（Ollama · RAG · MCP）
 
-用 .NET 10 把三樣技術串在一起的完整範例：**本機 LLM（Ollama）** 負責思考與回答，**RAG** 讓它依據你上傳的 `.md` / `.txt` 文件作答並標示來源，**MCP** 讓它呼叫外部工具（其中一組工具會再去呼叫遠端 Web API）。介面是 Blazor + MudBlazor，資料存在 PostgreSQL（pgvector），重啟後不會消失。
+用 .NET 10 把三樣技術串在一起的完整範例：**本機 LLM（Ollama）** 負責思考與回答，**RAG** 讓它依據你上傳的 PDF、Word、`.md`、`.txt` 文件作答並標示來源（PDF 標到頁碼），**MCP** 讓它呼叫外部工具（其中一組工具會再去呼叫遠端 Web API）。介面是 Blazor + MudBlazor，資料存在 PostgreSQL（pgvector），重啟後不會消失。
 
 ## 架構
 
@@ -12,7 +12,7 @@ flowchart TB
         subgraph Web["web 容器（ASP.NET Core + Blazor Server，:8080）"]
             Chat["ChatService<br/>qwen3 + 工具呼叫迴圈（串流輸出）"]
             Api["REST API<br/>/api/documents、/api/search"]
-            Docs["DocumentService<br/>切段 → bge-m3 向量化"]
+            Docs["DocumentService<br/>轉成文字 → 切段 → bge-m3 向量化"]
             Search["SearchService<br/>向量 + 關鍵字搜尋 → RRF 合併排序"]
             Mcp["MCP Server（子行程）<br/>list_documents / read_document / search_documents<br/>get_weather / get_current_time"]
         end
@@ -64,7 +64,7 @@ docker compose up --build
 
 ### 使用方式
 
-1. 左邊「知識庫」：把 `.md` / `.txt` 拖進虛線框（或點擊選檔，可多選，單檔上限 2 MB）。可先試 `docs/sample/` 裡的兩份範例文件。
+1. 左邊「知識庫」：把 PDF、Word（`.docx`）、`.md` 或 `.txt` 拖進虛線框（或點擊選檔，可多選；PDF 與 Word 上限 20 MB，文字檔 2 MB）。文件在背景處理並顯示進度，可以離開頁面，重新啟動也會接著做。可先試 `docs/sample/` 裡的兩份範例文件。
 2. 狀態變成「就緒」後，右邊「聊天」就能依文件回答。試試：
    - 「未拆封商品退貨期限幾天？」→ 呼叫 `搜尋知識庫`，答出 23 天並列出引用來源
    - 「知識庫裡有哪些文件？」→ 呼叫 MCP 的 `list_documents`
@@ -96,7 +96,7 @@ curl.exe -F "file=@docs/sample/退貨與退款政策.md" http://localhost:8080/a
 |---|---|---|
 | GET | `/api/documents` | 文件清單 |
 | GET | `/api/documents/{id}` | 單份文件（含全文） |
-| POST | `/api/documents` | 上傳（multipart 欄位 `file`）。201 新增、200 更新或未變更、400 格式不符、503 處理失敗 |
+| POST | `/api/documents` | 上傳（multipart 欄位 `file`），處理完才回應。201 新增、200 更新或未變更、400 格式不符、503 處理失敗 |
 | DELETE | `/api/documents/{id}` | 刪除 |
 | GET | `/api/search?q=&topK=` | 搜尋 |
 
@@ -154,7 +154,23 @@ setx OLLAMA_HOST 0.0.0.0
   - 一節超過 800 字時在換行處拆開，每一部分都保留同樣的位置前綴。
 - **`.txt`：照固定長度切。** 每 500 字一段，前後重疊 100 字。
 
-切段方式改版後，之前匯入的文件要**重新上傳一次**才會用新方式切段。同名同內容的檔案也會重新處理，不會被略過。
+切段方式改版或換了 embedding 模型後，在知識庫清單按文件旁的**重新索引**，就會用已儲存的內容重算，不必重新上傳。處理期間舊的段落仍可搜尋。
+
+### PDF 與 Word
+
+上傳時會先轉成帶標題的 Markdown，再用和 `.md` 相同的方式切段。
+
+- **PDF**：字級明顯比內文大的行當成標題，「第一條 標題」這類條號也會辨識。會接回自動換行、去掉重複的頁首頁尾、雙欄依欄讀取。每段都記得頁碼，引用時顯示「第 N 頁」。
+- **Word**：依標題樣式與自動編號（Word 自動產生的「第一條」）還原標題，表格轉成 Markdown 表格。Word 檔本身沒有頁碼資訊，引用時顯示第幾段。
+- **限制**：沒有文字層的掃描檔會被退回並說明原因，請先用 OCR 軟體處理；部分頁面是掃描影像時，會在該頁標明沒讀到。不支援舊版 `.doc`。PDF 的表格只保留每一列的文字，不還原欄位。
+
+## 資料庫結構
+
+啟動時會自動把資料庫升級到最新結構並保留資料，包含早期沒有 migration 紀錄的版本。更新前建議先備份。修改資料模型後新增 migration：
+
+```powershell
+dotnet ef migrations add 名稱 --project src/Core --startup-project src/Web -o Data/Migrations
+```
 
 ## 本機開發（不經 Docker）
 

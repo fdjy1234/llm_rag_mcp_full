@@ -16,7 +16,7 @@ public static class TestDb
         var cs = await pg.NewDatabaseAsync();
         var factory = new TestDbFactory(new DbContextOptionsBuilder<AppDbContext>().UseLlmRagPostgres(cs).Options);
         await using var db = factory.CreateDbContext();
-        await db.Database.EnsureCreatedAsync();
+        await DatabaseMigrator.MigrateAsync(db);
         return (factory, cs);
     }
 }

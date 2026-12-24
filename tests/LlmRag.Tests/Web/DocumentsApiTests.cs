@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using LlmRag.Core.Data;
+using LlmRag.Core.Rag;
 using LlmRag.Tests.Support;
 using Microsoft.EntityFrameworkCore;
 
@@ -81,7 +82,7 @@ public class DocumentsApiTests(PostgresFixture pg)
         var (app, client) = await StartAsync();
         using var scope = app;
 
-        var response = await client.PostAsync("/api/documents", Upload("a.pdf", "x"));
+        var response = await client.PostAsync("/api/documents", Upload("a.xlsx", "x"));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains(".md", (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString());
@@ -203,5 +204,48 @@ public class DocumentsApiTests(PostgresFixture pg)
 
         Assert.Equal("Failed", list[0].GetProperty("status").GetString());
         Assert.Contains("中斷", list[0].GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task Startup_ResumesPendingImportsInBackground()
+    {
+        var (factory, cs) = await TestDb.CreateAsync(pg);
+        await new DocumentService(factory, new FakeEmbedder()).QueueAsync("a.md", "咖啡"u8.ToArray());
+
+        using var app = new TestAppFactory(cs, new FakeEmbedder());
+        var client = app.CreateClient();
+
+        var status = "";
+        for (var i = 0; i < 100 && status != "Ready"; i++)
+        {
+            await Task.Delay(100);
+            status = (await client.GetFromJsonAsync<JsonElement>("/api/documents"))[0].GetProperty("status").GetString();
+        }
+        Assert.Equal("Ready", status);
+    }
+
+    [Fact]
+    public async Task Post_Pdf_IsSearchableWithPageNumber()
+    {
+        var (app, client) = await StartAsync();
+        using var scope = app;
+
+        var response = await client.PostAsync("/api/documents", Upload("保險合約.pdf", Fixtures.Read("保險合約.pdf")));
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var hits = await client.GetFromJsonAsync<JsonElement>("/api/search?q=" + Uri.EscapeDataString("第一審管轄法院"));
+        Assert.Equal(3, hits[0].GetProperty("page").GetInt32());
+    }
+
+    [Fact]
+    public async Task Post_PdfLargerThanTextLimit_IsNotRejectedForSize()
+    {
+        var (app, client) = await StartAsync();
+        using var scope = app;
+
+        var response = await client.PostAsync("/api/documents", Upload("big.pdf", new byte[10_000_000]));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("無法讀取", (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString());
     }
 }

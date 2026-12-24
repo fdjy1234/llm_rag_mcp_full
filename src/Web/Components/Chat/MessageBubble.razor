@@ -53,7 +53,7 @@
                             <li>
                                 <div class="source-head">
                                     <span class="source-file">@source.FileName</span>
-                                    <span class="muted">第 @(source.ChunkIndex + 1) 段</span>
+                                    <span class="muted">@source.Location()</span>
                                 </div>
                                 <div class="source-text">@source.Text</div>
                             </li>

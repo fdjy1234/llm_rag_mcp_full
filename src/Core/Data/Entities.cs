@@ -15,6 +15,18 @@ public class Document
     public string? Error { get; set; }
     public int ChunkCount { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    /// <summary>等待處理的新內容；處理完成才取代 Content。存在資料庫裡，所以重新啟動後可以接著做。null 代表沒有待處理的工作。</summary>
+    public string? PendingContent { get; set; }
+    public string? PendingHash { get; set; }
+
+    /// <summary>目前這次處理的進度（段數）。</summary>
+    public int ProcessedChunks { get; set; }
+    public int TotalChunks { get; set; }
+
+    /// <summary>還有內容等待處理。已就緒的文件更新時也會是 true，但舊版仍可搜尋。</summary>
+    public bool IsProcessing => PendingHash is not null || Status == DocumentStatus.Processing;
+
     public List<DocumentChunk> Chunks { get; set; } = [];
 }
 
@@ -26,6 +38,8 @@ public class DocumentChunk
     public Document Document { get; set; } = null!;
     public int Index { get; set; }
     public string Text { get; set; } = "";
+    /// <summary>在原始檔案的第幾頁（從 1 開始）；沒有頁的格式為 null。</summary>
+    public int? Page { get; set; }
     public Vector Embedding { get; set; } = null!;
 }
 

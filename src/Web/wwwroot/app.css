@@ -125,6 +125,7 @@ code, pre { font-family: ui-monospace, "Cascadia Code", "SFMono-Regular", Consol
 .linklike:hover { color: var(--mud-palette-primary); text-decoration: underline; }
 .doc-meta { font-size: 0.8125rem; }
 .doc-error { margin-top: 2px; font-size: 0.8125rem; color: var(--mud-palette-error); overflow-wrap: anywhere; }
+.doc-progress { margin-top: 6px; font-size: 0.8125rem; display: grid; gap: 4px; }
 .doc-side { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .doc-actions { display: flex; }
 .doc-view { max-height: 60vh; overflow: auto; }

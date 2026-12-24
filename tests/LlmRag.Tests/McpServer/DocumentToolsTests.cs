@@ -124,4 +124,12 @@ public class DocumentToolsTests
 
         Assert.StartsWith("錯誤：", await tools.SearchDocumentsAsync("  "));
     }
+
+    [Fact]
+    public async Task SearchDocuments_WithPage_CitesPageInsteadOfChunk()
+    {
+        var tools = ToolsFor(_ => FakeHttpFactory.Json($$"""[{"documentId":"{{Id}}","fileName":"合約.pdf","chunkIndex":4,"text":"內容","score":0.03,"page":2}]"""));
+
+        Assert.Contains("合約.pdf｜第 2 頁", await tools.SearchDocumentsAsync("管轄"));
+    }
 }

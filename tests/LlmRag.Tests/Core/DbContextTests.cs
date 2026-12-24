@@ -12,7 +12,7 @@ public class DbContextTests(PostgresFixture pg)
     {
         var options = new DbContextOptionsBuilder<AppDbContext>().UseLlmRagPostgres(await pg.NewDatabaseAsync()).Options;
         var db = new AppDbContext(options);
-        await db.Database.EnsureCreatedAsync();
+        await DatabaseMigrator.MigrateAsync(db);
         return db;
     }
 

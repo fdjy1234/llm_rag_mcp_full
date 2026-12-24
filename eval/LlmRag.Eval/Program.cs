@@ -40,7 +40,7 @@ internal static class EvalProgram
         await using var postgres = new PostgreSqlBuilder("pgvector/pgvector:pg17").Build();
         await postgres.StartAsync();
         var factory = new DbFactory(new DbContextOptionsBuilder<AppDbContext>().UseLlmRagPostgres(postgres.GetConnectionString()).Options);
-        await using (var db = factory.CreateDbContext()) await db.Database.EnsureCreatedAsync();
+        await using (var db = factory.CreateDbContext()) await DatabaseMigrator.MigrateAsync(db);
 
         var embedder = OllamaClients.Create(config, embeddingModel);
         var documents = new DocumentService(factory, embedder);

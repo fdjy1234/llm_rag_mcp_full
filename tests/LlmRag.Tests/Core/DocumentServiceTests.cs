@@ -1,6 +1,7 @@
 using System.Text;
 using LlmRag.Core.Data;
 using LlmRag.Core.Rag;
+using LlmRag.Core.Rag.Import;
 using LlmRag.Tests.Support;
 using Microsoft.EntityFrameworkCore;
 
@@ -101,7 +102,7 @@ public class DocumentServiceTests(PostgresFixture pg)
     {
         var (service, _, factory) = await CreateAsync();
 
-        var ex = await Assert.ThrowsAsync<ImportException>(() => service.ImportAsync("a.pdf", Utf8("x")));
+        var ex = await Assert.ThrowsAsync<ImportException>(() => service.ImportAsync("a.xlsx", Utf8("x")));
 
         Assert.Contains(".md", ex.Message);
         await using var db = factory.CreateDbContext();

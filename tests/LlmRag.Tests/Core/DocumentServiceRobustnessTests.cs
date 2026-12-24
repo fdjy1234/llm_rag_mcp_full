@@ -1,6 +1,7 @@
 using System.Text;
 using LlmRag.Core.Data;
 using LlmRag.Core.Rag;
+using LlmRag.Core.Rag.Import;
 using LlmRag.Tests.Support;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
