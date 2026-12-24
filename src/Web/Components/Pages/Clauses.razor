@@ -1,7 +1,7 @@
 @page "/clauses"
 @implements IDisposable
 @inject ClauseService Service
-@inject DocumentService Docs
+@inject CurrentUser Me
 @inject ICaseSource Source
 @inject ImportQueue Queue
 @inject ISnackbar Snackbar
@@ -9,7 +9,9 @@
 
 <PageTitle>條款</PageTitle>
 
-<div class="workspace workspace-stack">
+<div class="workspace workspace-stack @(_canEdit ? "" : "workspace-single")">
+    @if (_canEdit)
+    {
     <section class="panel is-active" aria-label="新增條款版本">
         <div class="panel-header"><h2 class="page-title">新增版本</h2></div>
         <div class="panel-body form-stack">
@@ -30,6 +32,7 @@
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AddAsync" Disabled="_saving">新增版本</MudButton>
         </div>
     </section>
+    }
 
     <section class="panel is-active" aria-label="條款與版本">
         <div class="panel-header">
@@ -37,7 +40,7 @@
                 <h1 class="page-title">條款</h1>
                 <MudText Typo="Typo.caption" Class="muted">舊版一直保留；案件依基準日選用版本</MudText>
             </div>
-            @if (Source.IsSimulated) { <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="AddSamplesAsync" Disabled="_saving">載入虛構範例</MudButton> }
+            @if (Source.IsSimulated && _canEdit) { <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="AddSamplesAsync" Disabled="_saving">載入虛構範例</MudButton> }
         </div>
         <div class="panel-body">
             @if (_clauses.Count == 0)
@@ -64,7 +67,7 @@
                                 <div class="doc-actions">
                                     <MudTooltip Text="檢視內容"><MudIconButton Icon="@Icons.Material.Outlined.Visibility" Size="Size.Small" OnClick="() => ViewAsync(v)" aria-label="@($"檢視 {v.FileName}")" /></MudTooltip>
                                     <MudTooltip Text="下載原始檔"><MudIconButton Icon="@Icons.Material.Outlined.Download" Size="Size.Small" Href="@($"clauses/{v.Id}/file")" download aria-label="@($"下載 {v.FileName} 的原始檔")" /></MudTooltip>
-                                    <MudTooltip Text="刪除版本"><MudIconButton Icon="@Icons.Material.Outlined.DeleteOutline" Size="Size.Small" OnClick="() => DeleteAsync(clause, v)" aria-label="@($"刪除 {v.FileName}")" /></MudTooltip>
+                                    @if (_canEdit) { <MudTooltip Text="刪除版本"><MudIconButton Icon="@Icons.Material.Outlined.DeleteOutline" Size="Size.Small" OnClick="() => DeleteAsync(clause, v)" aria-label="@($"刪除 {v.FileName}")" /></MudTooltip> }
                                 </div>
                             </li>
                         }
@@ -85,9 +88,13 @@
     private int _fileKey;
     private bool _saving;
     private Timer? _timer;
+    private bool _canEdit;
+
+    [CascadingParameter] private Task<AuthenticationState> Auth { get; set; } = default!;
 
     protected override async Task OnInitializedAsync()
     {
+        _canEdit = (await Auth).User.IsInRole(RoleSets.Clauses);
         await LoadAsync();
         try { _caseLines = (await Source.ListAsync()).Select(c => c.Line).Distinct().ToList(); }
         catch { /* 只是輸入建議，來源系統連不上時仍可自行輸入 */ }
@@ -134,13 +141,13 @@
             await using var stream = _file!.OpenReadStream(DocumentConverter.MaxBytes + 1);
             using var buffer = new MemoryStream();
             await stream.CopyToAsync(buffer);
-            var queued = await Service.QueueVersionAsync(_line!, _name!, _kind, DateOnly.FromDateTime(_from!.Value), _file.Name, buffer.ToArray());
+            var queued = await Service.QueueVersionAsync(_line!, _name!, _kind, DateOnly.FromDateTime(_from!.Value), _file.Name, buffer.ToArray(), await Me.RequireActorAsync(UserRoles.ClauseManager));
             Queue.Enqueue(queued.DocumentId);
             Snackbar.Add($"已新增「{_line}－{_name}」{_from:yyyy-MM-dd} 生效的版本，正在處理", Severity.Success);
             (_from, _file) = (null, null);
             _fileKey++;
         }
-        catch (ImportException ex) { _error = ex.Message; }
+        catch (Exception ex) when (ex is ImportException or AccountException) { _error = ex.Message; }
         catch (IOException) { _error = "檔案超過 20 MB 上限。"; }
         catch (Exception ex) { _error = $"新增失敗：{ex.Message}"; }
         finally { _saving = false; }
@@ -152,11 +159,11 @@
         _saving = true;
         try
         {
-            var ids = await Service.QueueSamplesAsync();
+            var ids = await Service.QueueSamplesAsync(await Me.RequireActorAsync(UserRoles.ClauseManager));
             foreach (var id in ids) Queue.Enqueue(id);
             Snackbar.Add(ids.Count == 0 ? "範例條款都已經載入過了" : $"已載入 {ids.Count} 個虛構條款版本，正在處理", Severity.Info);
         }
-        catch (ImportException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        catch (Exception ex) when (ex is ImportException or AccountException) { Snackbar.Add(ex.Message, Severity.Error); }
         finally { _saving = false; }
         await LoadAsync();
     }
@@ -173,10 +180,10 @@
         if (confirmed != true) return;
         try
         {
-            await Docs.DeleteAsync(v.Id);
+            await Service.DeleteVersionAsync(v.Id, await Me.RequireActorAsync(UserRoles.ClauseManager));
             Snackbar.Add($"已刪除「{v.FileName}」", Severity.Normal);
         }
-        catch (DocumentInUseException ex) { Snackbar.Add(ex.Message, Severity.Warning); }
+        catch (Exception ex) when (ex is DocumentInUseException or AccountException) { Snackbar.Add(ex.Message, Severity.Warning); }
         await LoadAsync();
     }
 

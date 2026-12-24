@@ -1,0 +1,35 @@
+@page "/events"
+@attribute [Authorize(Roles = RoleSets.Events)]
+@inject UserService Users
+
+<PageTitle>系統事件</PageTitle>
+
+<div class="workspace workspace-single">
+    <section class="panel is-active" aria-label="系統事件">
+        <div class="panel-header">
+            <div>
+                <h1 class="page-title">系統事件</h1>
+                <MudText Typo="Typo.caption" Class="muted">帳號、登入與條款異動，最新 @Limit 筆；只能新增，不能修改或刪除</MudText>
+            </div>
+        </div>
+        <div class="panel-body">
+            <ul class="case-list">
+                @foreach (var e in _events)
+                {
+                    <li class="event" @key="e.Id">
+                        <span class="muted">@TaiwanTime.FromUtc(e.CreatedAt).ToString("yyyy-MM-dd HH:mm:ss") · @e.ActorName（@(e.ActorLogin.Length > 0 ? e.ActorLogin : "未驗證")）</span>
+                        <span class="case-title">@e.Action：@e.Target</span>
+                        @if (e.Detail.Length > 0) { <span class="muted">@e.Detail</span> }
+                    </li>
+                }
+            </ul>
+        </div>
+    </section>
+</div>
+
+@code {
+    private const int Limit = 200;
+    private IReadOnlyList<SystemEvent> _events = [];
+
+    protected override async Task OnInitializedAsync() => _events = await Users.ListEventsAsync(Limit);
+}

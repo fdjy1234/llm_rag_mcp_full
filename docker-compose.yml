@@ -20,7 +20,7 @@ services:
       db:
         condition: service_healthy
     ports:
-      - "127.0.0.1:8080:8080"   # 只開放本機：沒有使用者登入
+      - "127.0.0.1:8080:8080"   # 只開放本機；要給其他機器用，請先在前面加上 HTTPS
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment:
@@ -30,7 +30,7 @@ services:
       Ollama__EmbeddingModel: ${OLLAMA_EMBEDDING_MODEL:-bge-m3}
       McpServer__Dll: /app/mcp/LlmRag.McpServer.dll
       McpServer__DocumentsApiUrl: http://localhost:8080
-      DOCUMENTS_API_KEY: ${DOCUMENTS_API_KEY:-}   # 選用：設定後 /api 必須帶 X-Api-Key
+      DOCUMENTS_API_KEY: ${DOCUMENTS_API_KEY:-}   # 從外部程式呼叫 /api 時才需要；沒設定就自動產生
     restart: unless-stopped
 
 volumes:

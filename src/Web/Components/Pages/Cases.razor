@@ -1,6 +1,8 @@
 @page "/cases"
 @page "/cases/{CaseNo}"
+@attribute [Authorize(Roles = RoleSets.Cases)]
 @implements IDisposable
+@inject CurrentUser Me
 @inject ICaseSource Source
 @inject AdviceService Advice
 @inject NavigationManager Nav
@@ -61,7 +63,6 @@
 
                 <section class="decision-form" aria-label="產生建議">
                     <h3>@(_records.Count == 0 ? "產生建議" : "重新產生建議")</h3>
-                    <ActorField Actor="@_actor" ActorChanged="v => (_actor, _actorError) = (v, null)" Error="@_actorError" />
                     <MudTextField @bind-Value="_notes" Label="補充說明（選填）" Variant="Variant.Outlined" Lines="2" MaxLength="2000"
                                   HelperText="會送給模型，請不要輸入姓名、電話等個人資料" />
                     @if (_error is not null) { <MudAlert Severity="Severity.Error" Variant="Variant.Outlined">@_error</MudAlert> }
@@ -84,7 +85,7 @@
                     <AdviceView Record="_shown" />
                     @if (_shown.Status == AdviceStatus.Completed)
                     {
-                        <DecisionForm @key="_shown.Id" Record="_shown" Actor="@_actor" OnSaved="LoadRecordsAsync" />
+                        <DecisionForm @key="_shown.Id" Record="_shown" OnSaved="LoadRecordsAsync" />
                     }
                 }
                 @if (_records.Count > 1)
@@ -113,8 +114,8 @@
     private CaseFile? _case;
     private IReadOnlyList<AdviceRecord> _records = [];
     private AdviceRecord? _shown;
-    private string _filter = "", _notes = "", _actor = "";
-    private string? _loadError, _actorError, _error, _running;
+    private string _filter = "", _notes = "";
+    private string? _loadError, _error, _running;
     private CancellationTokenSource? _cts;
     private bool _disposed;
 
@@ -153,14 +154,13 @@
 
     private async Task GenerateAsync()
     {
-        if (string.IsNullOrWhiteSpace(_actor)) { _actorError = "請填寫姓名，查核紀錄需要它"; return; }
         var caseNo = _case!.CaseNo;
         (_running, _error) = (caseNo, null);
         _cts = new CancellationTokenSource();
         string? error = null;
         AdviceRecord? record = null;
-        try { record = await Advice.GenerateAsync(caseNo, _notes, _actor, _cts.Token); }
-        catch (AdviceException ex) { error = ex.Message; }
+        try { record = await Advice.GenerateAsync(caseNo, _notes, await Me.RequireActorAsync(UserRoles.Handler | UserRoles.Supervisor), _cts.Token); }
+        catch (Exception ex) when (ex is AdviceException or AccountException) { error = ex.Message; }
         catch (Exception ex) { error = $"建議沒有保存，因此不顯示：{ex.Message}"; }
         finally { _running = null; }
 

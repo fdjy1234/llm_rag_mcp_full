@@ -17,6 +17,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<AdviceRecord> AdviceRecords => Set<AdviceRecord>();
     public DbSet<AdviceDecision> AdviceDecisions => Set<AdviceDecision>();
 
+    public DbSet<AppUser> Users => Set<AppUser>();
+    public DbSet<SystemEvent> SystemEvents => Set<SystemEvent>();
+    public DbSet<ProtectionKey> ProtectionKeys => Set<ProtectionKey>();
+
     protected override void OnModelCreating(ModelBuilder b)
     {
         b.HasPostgresExtension("vector");
@@ -69,7 +73,16 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.HasOne(d => d.Advice).WithMany(a => a.Decisions).HasForeignKey(d => d.AdviceId).OnDelete(DeleteBehavior.Restrict);
         });
 
-        b.Entity<Conversation>(e => e.HasIndex(c => c.CreatedAt));
+        b.Entity<AppUser>(e =>
+        {
+            e.HasIndex(u => u.Login).IsUnique();
+            e.Property(u => u.Login).HasMaxLength(50);
+            e.Property(u => u.DisplayName).HasMaxLength(50);
+        });
+
+        b.Entity<SystemEvent>(e => e.HasIndex(s => s.CreatedAt));
+
+        b.Entity<Conversation>(e => e.HasIndex(c => new { c.OwnerId, c.CreatedAt }));
 
         b.Entity<StoredMessage>(e =>
         {

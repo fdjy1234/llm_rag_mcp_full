@@ -1,4 +1,5 @@
 using System.Text;
+using LlmRag.Core;
 using LlmRag.Core.Clauses;
 using LlmRag.Core.Data;
 using LlmRag.Core.Rag;
@@ -15,7 +16,7 @@ public class ClauseServiceTests(PostgresFixture pg)
     {
         public async Task<Guid> AddAsync(string text, DateOnly from, string name = "條款", bool process = true)
         {
-            var queued = await Clauses.QueueVersionAsync("車險", name, ClauseKind.PolicyTerms, from, "上傳檔.md", Encoding.UTF8.GetBytes(text));
+            var queued = await Clauses.QueueVersionAsync("車險", name, ClauseKind.PolicyTerms, from, "上傳檔.md", Encoding.UTF8.GetBytes(text), new Actor("條管"));
             if (process) await Docs.ProcessAsync(queued.DocumentId);
             return queued.DocumentId;
         }
@@ -131,8 +132,8 @@ public class ClauseServiceTests(PostgresFixture pg)
     {
         var rig = await CreateAsync();
 
-        Assert.Equal(5, (await rig.Clauses.QueueSamplesAsync()).Count);
-        Assert.Empty(await rig.Clauses.QueueSamplesAsync());
+        Assert.Equal(5, (await rig.Clauses.QueueSamplesAsync(new Actor("條管"))).Count);
+        Assert.Empty(await rig.Clauses.QueueSamplesAsync(new Actor("條管")));
     }
 
     [Fact]
@@ -155,7 +156,7 @@ public class ClauseServiceTests(PostgresFixture pg)
         var rig = await CreateAsync();
 
         await Assert.ThrowsAsync<ImportException>(() =>
-            rig.Clauses.QueueVersionAsync(line, name, ClauseKind.PolicyTerms, Past, "a.md", "x"u8.ToArray()));
+            rig.Clauses.QueueVersionAsync(line, name, ClauseKind.PolicyTerms, Past, "a.md", "x"u8.ToArray(), new Actor("條管")));
     }
 
     [Fact]
@@ -164,7 +165,7 @@ public class ClauseServiceTests(PostgresFixture pg)
         var rig = await CreateAsync();
 
         await Assert.ThrowsAsync<ImportException>(() =>
-            rig.Clauses.QueueVersionAsync("車險", "條款", ClauseKind.PolicyTerms, Past, "a.xlsx", "x"u8.ToArray()));
+            rig.Clauses.QueueVersionAsync("車險", "條款", ClauseKind.PolicyTerms, Past, "a.xlsx", "x"u8.ToArray(), new Actor("條管")));
 
         Assert.Empty(await rig.Clauses.ListAsync());
     }

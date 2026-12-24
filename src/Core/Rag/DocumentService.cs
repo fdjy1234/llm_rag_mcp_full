@@ -215,7 +215,10 @@ public class DocumentService(IDbContextFactory<AppDbContext> dbFactory, IEmbeddi
     }
 
     /// <summary>刪除文件。曾用於建議的條款版本不能刪除，會丟出 DocumentInUseException。</summary>
-    public async Task<bool> DeleteAsync(Guid id)
+    public Task<bool> DeleteAsync(Guid id) => DeleteAsync(id, clauseEvent: null);
+
+    /// <summary>刪除條款版本必須留下事件（見 ClauseService.DeleteVersionAsync）；沒有給事件時拒絕刪除條款版本。</summary>
+    internal async Task<bool> DeleteAsync(Guid id, SystemEvent? clauseEvent)
     {
         await using var db = await dbFactory.CreateDbContextAsync();
         await using var transaction = await db.Database.BeginTransactionAsync();
@@ -223,7 +226,14 @@ public class DocumentService(IDbContextFactory<AppDbContext> dbFactory, IEmbeddi
         await db.Database.ExecuteSqlAsync($"""SELECT 1 FROM "Documents" WHERE "Id" = {id} FOR UPDATE""");
         if (await db.AdviceRecords.AnyAsync(a => a.DocumentIds.Contains(id)))
             throw new DocumentInUseException("這個條款版本已用於案件建議，查核時需要它，不能刪除。");
+        if (clauseEvent is null && await db.Documents.AnyAsync(d => d.Id == id && d.ClauseId != null))
+            throw new DocumentInUseException("這是條款版本，請由條款管理人員到「條款」頁刪除。");
         var deleted = await db.Documents.Where(d => d.Id == id).ExecuteDeleteAsync() > 0;
+        if (deleted && clauseEvent is not null)
+        {
+            db.SystemEvents.Add(clauseEvent);
+            await db.SaveChangesAsync();
+        }
         await transaction.CommitAsync();
         return deleted;
     }

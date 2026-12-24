@@ -10,10 +10,10 @@ public partial class ConversationStore(IDbContextFactory<AppDbContext> dbFactory
     public const string DefaultTitle = "新對話";
     private const int MaxTitleLength = 30;
 
-    public async Task<Guid> CreateAsync(string title = DefaultTitle)
+    public async Task<Guid> CreateAsync(Guid ownerId, string title = DefaultTitle)
     {
         await using var db = await dbFactory.CreateDbContextAsync();
-        var conversation = new Conversation { Title = title };
+        var conversation = new Conversation { OwnerId = ownerId, Title = title };
         db.Conversations.Add(conversation);
         await db.SaveChangesAsync();
         return conversation.Id;
@@ -25,10 +25,10 @@ public partial class ConversationStore(IDbContextFactory<AppDbContext> dbFactory
         return await db.Conversations.AnyAsync(c => c.Id == id);
     }
 
-    public async Task<IReadOnlyList<Conversation>> ListAsync()
+    public async Task<IReadOnlyList<Conversation>> ListAsync(Guid ownerId)
     {
         await using var db = await dbFactory.CreateDbContextAsync();
-        return await db.Conversations.AsNoTracking()
+        return await db.Conversations.AsNoTracking().Where(c => c.OwnerId == ownerId)
             .OrderByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id)
             .ToListAsync();
     }

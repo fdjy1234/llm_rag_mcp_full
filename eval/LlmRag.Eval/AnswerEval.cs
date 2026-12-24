@@ -20,7 +20,7 @@ public static class AnswerEval
         var searched = false;
         string? error = null;
         IReadOnlyList<SearchResult> sources = [];
-        await foreach (var chatEvent in chat.AskAsync(await store.CreateAsync(), q.Question))
+        await foreach (var chatEvent in chat.AskAsync(await store.CreateAsync(Guid.Empty), q.Question))
         {
             switch (chatEvent)
             {

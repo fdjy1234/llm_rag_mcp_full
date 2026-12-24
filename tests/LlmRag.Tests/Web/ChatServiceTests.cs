@@ -10,6 +10,8 @@ namespace LlmRag.Tests.Web;
 [Collection("postgres")]
 public class ChatServiceTests(PostgresFixture pg)
 {
+    private static readonly Guid Owner = Guid.NewGuid();
+
     private sealed record Rig(ChatService Chat, ConversationStore Store, DocumentService Docs, ScriptedChatClient Model, Guid ConversationId);
 
     private async Task<Rig> CreateAsync(
@@ -20,7 +22,7 @@ public class ChatServiceTests(PostgresFixture pg)
         var model = new ScriptedChatClient(script);
         var store = new ConversationStore(factory);
         var chat = new ChatService(model, store, new SearchService(factory, embedder), mcp ?? new FakeMcpToolProvider());
-        return new Rig(chat, store, new DocumentService(factory, embedder), model, await store.CreateAsync());
+        return new Rig(chat, store, new DocumentService(factory, embedder), model, await store.CreateAsync(Owner));
     }
 
     private static async Task<List<ChatEvent>> CollectAsync(IAsyncEnumerable<ChatEvent> events)
@@ -147,7 +149,7 @@ public class ChatServiceTests(PostgresFixture pg)
             : [ScriptedChatClient.Call("search_knowledge", new() { ["query"] = "咖啡" })]);
         var store = new ConversationStore(factory);
         var chat = new ChatService(model, store, new SearchService(factory, embedder), new FakeMcpToolProvider());
-        var id = await store.CreateAsync();
+        var id = await store.CreateAsync(Owner);
         embedder.FailNext = true;
 
         var events = await CollectAsync(chat.AskAsync(id, "賣什麼？"));

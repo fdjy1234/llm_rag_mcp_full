@@ -25,7 +25,7 @@ public class UiSmokeTests(PostgresFixture pg)
     {
         using var app = await StartAsync();
 
-        var response = await app.CreateClient().GetAsync("/");
+        var response = await (await app.SignedInClientAsync()).GetAsync("/");
         var html = await response.Content.ReadAsStringAsync();
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -39,7 +39,7 @@ public class UiSmokeTests(PostgresFixture pg)
     public async Task Home_ListsUploadedDocumentOnFirstRender()
     {
         using var app = await StartAsync();
-        var client = app.CreateClient();
+        var client = await app.SignedInClientAsync();
         var form = new MultipartFormDataContent { { new ByteArrayContent("我們賣咖啡"u8.ToArray()), "file", "咖啡店.md" } };
         var upload = await client.PostAsync("/api/documents", form);
         Assert.True(upload.IsSuccessStatusCode, await upload.Content.ReadAsStringAsync());
@@ -54,7 +54,7 @@ public class UiSmokeTests(PostgresFixture pg)
     {
         using var app = await StartAsync();
 
-        Assert.Equal(HttpStatusCode.NotFound, (await app.CreateClient().GetAsync("/no-such-page")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await (await app.SignedInClientAsync()).GetAsync("/no-such-page")).StatusCode);
     }
 
     [Fact]
@@ -75,7 +75,7 @@ public class UiSmokeTests(PostgresFixture pg)
             [Microsoft.Extensions.AI.AIFunctionFactory.Create((string city) => "", "get_weather", "查詢某個城市目前的天氣")];
         using var app = await StartAsync(new FakeMcpToolProvider(tools));
 
-        var html = System.Net.WebUtility.HtmlDecode(await (await app.CreateClient().GetAsync("/")).Content.ReadAsStringAsync());
+        var html = System.Net.WebUtility.HtmlDecode(await (await (await app.SignedInClientAsync()).GetAsync("/")).Content.ReadAsStringAsync());
 
         Assert.Contains("MCP 工具", html);
         Assert.Contains("get_weather", html);
@@ -88,7 +88,7 @@ public class UiSmokeTests(PostgresFixture pg)
     {
         using var app = await StartAsync(new FakeMcpToolProvider(lastError: "找不到 MCP Server：x.dll"));
 
-        var html = System.Net.WebUtility.HtmlDecode(await (await app.CreateClient().GetAsync("/")).Content.ReadAsStringAsync());
+        var html = System.Net.WebUtility.HtmlDecode(await (await (await app.SignedInClientAsync()).GetAsync("/")).Content.ReadAsStringAsync());
 
         Assert.Contains("找不到 MCP Server：x.dll", html);
     }
@@ -97,7 +97,7 @@ public class UiSmokeTests(PostgresFixture pg)
     public async Task Home_ShowsWhenLastUpdateFailedButOldVersionIsStillUsed()
     {
         using var app = await StartAsync();
-        var client = app.CreateClient();
+        var client = await app.SignedInClientAsync();
         Task<HttpResponseMessage> UploadAsync(byte[] bytes) =>
             client.PostAsync("/api/documents", new MultipartFormDataContent { { new ByteArrayContent(bytes), "file", "a.md" } });
         await UploadAsync("舊版"u8.ToArray());

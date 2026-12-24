@@ -2,6 +2,7 @@ using System.Text;
 using LlmRag.Core;
 using LlmRag.Core.Advice;
 using LlmRag.Core.Clauses;
+using LlmRag.Web.Accounts;
 using Microsoft.AspNetCore.Mvc;
 
 namespace LlmRag.Web.Api;
@@ -17,7 +18,7 @@ public static class InsuranceApi
         {
             var records = await advice.ListAsync(new AdviceFilter(caseNo, actor, from, to), int.MaxValue, ct);
             return Results.File(Encoding.UTF8.GetBytes(AdviceCsv.Write(records)), "text/csv; charset=utf-8", $"查核紀錄_{TaiwanTime.Now:yyyyMMdd_HHmm}.csv");
-        });
+        }).RequireAuthorization(p => p.RequireRole(RoleSets.Audit.Split(',')));
 
         routes.MapGet("/clauses/{id:guid}/file", async (Guid id, ClauseService clauses) =>
             await clauses.GetFileAsync(id) is { } file

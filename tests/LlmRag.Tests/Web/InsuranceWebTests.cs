@@ -1,4 +1,5 @@
 using System.Net;
+using LlmRag.Core;
 using LlmRag.Core.Advice;
 using LlmRag.Core.Clauses;
 using LlmRag.Core.Data;
@@ -26,9 +27,9 @@ public class InsuranceWebTests(PostgresFixture pg)
                 [ScriptedChatClient.Text("""{"conclusion":"建議賠付","summary":"屬承保範圍","reasons":[{"text":"碰撞","sources":[1]}],"missing":[],"confirm":[]}""")]));
         });
         using var scope = app.Services.CreateScope();
-        foreach (var id in await scope.ServiceProvider.GetRequiredService<ClauseService>().QueueSamplesAsync())
+        foreach (var id in await scope.ServiceProvider.GetRequiredService<ClauseService>().QueueSamplesAsync(new Actor("條管")))
             await scope.ServiceProvider.GetRequiredService<DocumentService>().ProcessAsync(id);
-        return (app, await scope.ServiceProvider.GetRequiredService<AdviceService>().GenerateAsync("CLM-2026-0001", "", "王承辦"));
+        return (app, await scope.ServiceProvider.GetRequiredService<AdviceService>().GenerateAsync("CLM-2026-0001", "", new Actor("王承辦")));
     }
 
     private static async Task<string> HtmlAsync(HttpClient client, string url)
@@ -43,7 +44,7 @@ public class InsuranceWebTests(PostgresFixture pg)
     {
         var (app, _) = await StartWithAdviceAsync();
         using var _app = app;
-        var client = app.CreateClient();
+        var client = await app.SignedInClientAsync();
 
         var detail = await HtmlAsync(client, "/cases/CLM-2026-0001");
         Assert.Contains("模擬資料", detail);
@@ -59,7 +60,7 @@ public class InsuranceWebTests(PostgresFixture pg)
     {
         var (app, record) = await StartWithAdviceAsync();
         using var _app = app;
-        var client = app.CreateClient();
+        var client = await app.SignedInClientAsync();
 
         Assert.Contains("建議賠付", await client.GetStringAsync("/audit/export.csv?caseNo=0001"));
         Assert.DoesNotContain("建議賠付", await client.GetStringAsync("/audit/export.csv?caseNo=9999"));

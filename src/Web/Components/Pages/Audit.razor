@@ -1,4 +1,5 @@
 @page "/audit"
+@attribute [Authorize(Roles = RoleSets.Audit)]
 @inject AdviceService Advice
 @inject IDialogService Dialogs
 
@@ -26,7 +27,7 @@
                 <div class="empty-state">
                     <MudIcon Icon="@Icons.Material.Outlined.FactCheck" Size="Size.Large" />
                     <div class="empty-title">沒有符合的紀錄</div>
-                    <MudButton Href="cases">前往案件建議</MudButton>
+                    <AuthorizeView Roles="@RoleSets.Cases"><MudButton Href="cases">前往案件建議</MudButton></AuthorizeView>
                 </div>
             }
             <ul class="case-list">

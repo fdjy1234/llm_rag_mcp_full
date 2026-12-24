@@ -1,0 +1,39 @@
+@page "/login"
+@layout AccountLayout
+@attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
+@inject UserService Users
+@inject NavigationManager Nav
+
+<PageTitle>登入</PageTitle>
+
+<AccountForm Title="登入" FormName="login" SubmitText="登入" Error="@_error" OnSubmit="SignInAsync">
+    <label>帳號<input name="Login" value="@Login" autocomplete="username" autocapitalize="none" maxlength="50" required autofocus /></label>
+    <label>密碼<input name="Password" type="password" autocomplete="current-password" maxlength="128" required /></label>
+</AccountForm>
+<p class="muted">忘記密碼時，請系統管理員重設。</p>
+
+@code {
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+    [SupplyParameterFromForm(FormName = "login")] private string? Login { get; set; }
+    [SupplyParameterFromForm(FormName = "login")] private string? Password { get; set; }
+    [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!await Users.AnyAsync()) Nav.NavigateTo("setup");
+        else if (HttpMethods.IsGet(Http.Request.Method) && Http.User.Identity?.IsAuthenticated == true) Nav.NavigateTo(SignIn.LocalPath(ReturnUrl));
+    }
+
+    private async Task SignInAsync()
+    {
+        try
+        {
+            var user = await Users.SignInAsync(Login ?? "", Password ?? "");
+            await Http.SignInAsync(SignIn.ToPrincipal(user));
+            Nav.NavigateTo(SignIn.LocalPath(ReturnUrl));
+        }
+        catch (AccountException ex) { _error = ex.Message; }
+    }
+}
