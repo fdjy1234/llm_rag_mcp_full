@@ -39,4 +39,20 @@ public class QueryTermsTests
     {
         Assert.Equal(expected, QueryTerms.EscapeLike(input));
     }
+
+    [Theory]
+    [InlineData("E-17 是什麼", "E-17")]
+    [InlineData("錯誤代碼E-17怎麼辦", "E-17")]
+    [InlineData("NV300咖啡機", "NV300")]
+    [InlineData("0800-111-222 是哪家", "0800-111-222")]
+    public void Extract_KeepsCodesWhole(string query, string code) => Assert.Contains(code, QueryTerms.Extract(query));
+
+    [Theory]
+    [InlineData("E-17", true)]
+    [InlineData("NV300", true)]
+    [InlineData("0800-111-222", true)]
+    [InlineData("2026", false)]       // 純數字太常見，不能當成代碼
+    [InlineData("coffee", false)]
+    [InlineData("退貨", false)]
+    public void IsCode_RecognizesModelNumbersAndErrorCodes(string term, bool expected) => Assert.Equal(expected, QueryTerms.IsCode(term));
 }

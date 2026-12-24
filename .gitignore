@@ -482,3 +482,5 @@ $RECYCLE.BIN/
 *.swp
 
 .superpowers/
+
+eval/results/

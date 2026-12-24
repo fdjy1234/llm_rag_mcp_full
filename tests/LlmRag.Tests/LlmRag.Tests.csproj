@@ -25,6 +25,7 @@
     <ProjectReference Include="..\..\src\Core\LlmRag.Core.csproj" />
     <ProjectReference Include="..\..\src\Web\LlmRag.Web.csproj" />
     <ProjectReference Include="..\..\src\McpServer\LlmRag.McpServer.csproj" />
+    <ProjectReference Include="..\..\eval\LlmRag.Eval\LlmRag.Eval.csproj" />
   </ItemGroup>
 
 </Project>

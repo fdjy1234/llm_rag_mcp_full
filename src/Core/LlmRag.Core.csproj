@@ -13,4 +13,9 @@
     <PackageReference Include="Pgvector.EntityFrameworkCore" Version="0.3.0" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="LlmRag.Eval" />
+    <InternalsVisibleTo Include="LlmRag.Tests" />
+  </ItemGroup>
+
 </Project>

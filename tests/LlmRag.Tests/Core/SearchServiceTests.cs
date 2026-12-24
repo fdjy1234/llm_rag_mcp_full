@@ -1,6 +1,8 @@
 using System.Text;
+using LlmRag.Core.Data;
 using LlmRag.Core.Rag;
 using LlmRag.Tests.Support;
+using Pgvector;
 
 namespace LlmRag.Tests.Core;
 
@@ -104,5 +106,51 @@ public class SearchServiceTests(PostgresFixture pg)
         var hits = await search.SearchAsync("100%", topK: 1);
 
         Assert.Equal("a.md", hits[0].FileName);
+    }
+
+    /// <summary>直接看關鍵字那一份排名的段落文字，不受向量排名影響。</summary>
+    private async Task<IReadOnlyList<string>> KeywordRankAsync(string query, params string[] texts)
+    {
+        var (factory, _) = await TestDb.CreateAsync(pg);
+        await using var db = factory.CreateDbContext();
+        var doc = new Document { FileName = "a.txt", Status = DocumentStatus.Ready, ChunkCount = texts.Length };
+        doc.Chunks = texts.Select((text, i) => new DocumentChunk { Index = i, Text = text, Embedding = new Vector(FakeEmbedder.Vectorize(text)) }).ToList();
+        db.Documents.Add(doc);
+        await db.SaveChangesAsync();
+
+        var (_, keyword) = await new SearchService(factory, new FakeEmbedder()).RankAsync(query);
+        var byId = doc.Chunks.ToDictionary(c => c.Id, c => c.Text);
+        return keyword.Select(id => byId[id]).ToList();
+    }
+
+    [Fact]
+    public async Task Keyword_RareTermOutranksSeveralCommonTerms()
+    {
+        var ranked = await KeywordRankAsync("可以 最晚 星河", "最晚可以一", "最晚可以二", "最晚可以三", "星河");
+
+        Assert.Equal("星河", ranked[0]);
+    }
+
+    [Fact]
+    public async Task Keyword_ChunkSharingOnlyAFewCommonCharacters_IsNotAMatch()
+    {
+        // 只碰巧都有「可以」：和問題無關，不該擠掉向量搜尋找到的段落
+        Assert.Empty(await KeywordRankAsync("禮拜六最晚幾點可以去店裡", "鮮奶可以向合格廠商採購", "營業時間到二十二點"));
+    }
+
+    [Fact]
+    public async Task Keyword_CodeMatch_CountsEvenInALongQuestion()
+    {
+        var ranked = await KeywordRankAsync("機器螢幕突然顯示 E-17 請問我現在應該要怎麼處理比較好", "E-71 感測器故障", "E-17 水位過低");
+
+        Assert.Equal(["E-17 水位過低"], ranked);
+    }
+
+    [Fact]
+    public async Task Keyword_FindsBestMatchAmongManyCandidates()
+    {
+        var texts = Enumerable.Range(0, 600).Select(i => $"共同 {i}").Append("共同 星河").ToArray();
+
+        Assert.Equal("共同 星河", (await KeywordRankAsync("共同 星河", texts))[0]);
     }
 }

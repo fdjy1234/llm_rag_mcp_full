@@ -167,7 +167,9 @@ dotnet run --project src/Web --launch-profile http     # http://localhost:5143
 dotnet test                                            # 需要 Docker（用 Testcontainers 起臨時資料庫）
 ```
 
-專案結構：`src/Core`（資料模型、切段、搜尋）、`src/Web`（API、聊天、UI）、`src/McpServer`（MCP 工具與遠端 API 用戶端）、`tests/`。
+專案結構：`src/Core`（資料模型、切段、搜尋）、`src/Web`（API、聊天、UI）、`src/McpServer`（MCP 工具與遠端 API 用戶端）、`tests/`、`eval/`（RAG 評估）。
+
+調整切段、搜尋或換模型時，用 [eval/](eval/README.md) 的標準問答比較前後的分數。
 
 ## 備份與還原
 

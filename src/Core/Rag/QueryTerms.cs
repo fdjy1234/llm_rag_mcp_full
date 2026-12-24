@@ -1,15 +1,18 @@
+using System.Text.RegularExpressions;
+
 namespace LlmRag.Core.Rag;
 
 /// <summary>
 /// 把查詢拆成關鍵字搜尋用的詞。中文沒有空白分詞，所以 CJK 詞會再切成「兩個字一組」(bigram)。
+/// 型號與錯誤代碼（E-17、NV300）另外保留完整寫法，不因連字號或緊鄰中文而被拆散。
 /// </summary>
-public static class QueryTerms
+public static partial class QueryTerms
 {
     private const int MaxTerms = 30;
 
     public static IReadOnlyList<string> Extract(string query)
     {
-        var terms = new List<string>();
+        var terms = AsciiRunRegex().Matches(query).Select(m => m.Value).Where(IsCode).ToList();
         foreach (var token in SplitTokens(query))
         {
             var hasCjk = token.Any(IsCjk);
@@ -28,6 +31,13 @@ public static class QueryTerms
         }
         return terms.Distinct(StringComparer.OrdinalIgnoreCase).Take(MaxTerms).ToList();
     }
+
+    /// <summary>是否為型號、錯誤代碼或電話：有數字，並帶有字母或分隔符號。純數字太常見，不算。</summary>
+    public static bool IsCode(string term) =>
+        term.Length >= 3 && term.Any(char.IsAsciiDigit) && term.Any(c => !char.IsAsciiDigit(c)) && AsciiRunRegex().Match(term).Value == term;
+
+    [GeneratedRegex("[A-Za-z0-9]+(?:[-._][A-Za-z0-9]+)*")]
+    private static partial Regex AsciiRunRegex();
 
     /// <summary>把 LIKE/ILIKE 的特殊字元跳脫成一般文字（預設跳脫字元為反斜線）。</summary>
     public static string EscapeLike(string term) =>

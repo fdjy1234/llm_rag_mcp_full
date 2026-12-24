@@ -16,29 +16,22 @@ public class SearchService(IDbContextFactory<AppDbContext> dbFactory, IEmbedding
 {
     private const int CandidatesPerList = 20;
 
+    /// <summary>
+    /// 命中的詞至少要佔問題總權重的比例。用 eval/ 比較時 0.2–0.3 的結果相同，取中間值。
+    /// </summary>
+    private const double MinKeywordCoverage = 0.25;
+
     public async Task<IReadOnlyList<SearchResult>> SearchAsync(string query, int topK = 4, CancellationToken ct = default)
     {
         query = (query ?? "").Trim();
         if (query.Length == 0 || topK <= 0) return [];
 
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var ready = db.Chunks.Where(c => c.Document.Status == DocumentStatus.Ready);
-        if (!await ready.AnyAsync(ct)) return [];
-
-        // 1) 向量排名
-        var queryVector = new Vector((await embedder.GenerateVectorAsync(query, cancellationToken: ct)).ToArray());
-        var vectorRanked = await ready
-            .OrderBy(c => c.Embedding.CosineDistance(queryVector))
-            .Take(CandidatesPerList)
-            .Select(c => c.Id)
-            .ToListAsync(ct);
-
-        // 2) 關鍵字排名：資料庫先用 ILIKE 篩出候選，再依「命中幾個詞」排序
-        var keywordRanked = await KeywordRankAsync(ready, query, ct);
+        var (vectorRanked, keywordRanked) = await RankAsync(query, ct);
 
         // 3) 合併
-        var merged = Rrf.Merge(vectorRanked, keywordRanked).Take(topK).ToList();
+        var merged = Rrf.Merge(vectorRanked.Select(v => v.Id).ToList(), keywordRanked).Take(topK).ToList();
         var ids = merged.Select(m => m.Id).ToList();
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
         var rows = await db.Chunks.Where(c => ids.Contains(c.Id))
             .Select(c => new { c.Id, c.DocumentId, c.Document.FileName, c.Index, c.Text })
             .ToDictionaryAsync(c => c.Id, ct);
@@ -49,24 +42,57 @@ public class SearchService(IDbContextFactory<AppDbContext> dbFactory, IEmbedding
             .ToList();
     }
 
-    private static async Task<IReadOnlyList<Guid>> KeywordRankAsync(IQueryable<DocumentChunk> ready, string query, CancellationToken ct)
+    /// <summary>合併前的兩份排名（向量附餘弦距離）。分開來是為了讓 eval/ 能評估各自的效果。</summary>
+    internal async Task<(IReadOnlyList<(Guid Id, double Distance)> Vector, IReadOnlyList<Guid> Keyword)> RankAsync(string query, CancellationToken ct = default)
     {
-        var terms = QueryTerms.Extract(query);
-        if (terms.Count == 0) return [];
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var ready = db.Chunks.Where(c => c.Document.Status == DocumentStatus.Ready);
+        if (!await ready.AnyAsync(ct)) return ([], []);
 
-        var patterns = terms.Select(t => "%" + QueryTerms.EscapeLike(t) + "%").ToArray();
-        var candidates = await ready
-            .Where(c => patterns.Any(p => EF.Functions.ILike(c.Text, p)))
-            .Select(c => new { c.Id, c.Text })
-            .Take(500)
+        // 1) 向量排名
+        var queryVector = new Vector((await embedder.GenerateVectorAsync(query, cancellationToken: ct)).ToArray());
+        var vectorRanked = await ready
+            .OrderBy(c => c.Embedding.CosineDistance(queryVector))
+            .Take(CandidatesPerList)
+            .Select(c => new { c.Id, Distance = c.Embedding.CosineDistance(queryVector) })
             .ToListAsync(ct);
 
-        return candidates
-            .Select(c => (c.Id, Hits: terms.Count(t => c.Text.Contains(t, StringComparison.OrdinalIgnoreCase))))
-            .Where(x => x.Hits > 0)
-            .OrderByDescending(x => x.Hits).ThenBy(x => x.Id)
-            .Take(CandidatesPerList)
-            .Select(x => x.Id)
-            .ToList();
+        // 2) 關鍵字排名
+        var keywordRanked = await KeywordRankAsync(db, query, ct);
+
+        return (vectorRanked.Select(v => (v.Id, v.Distance)).ToList(), keywordRanked);
+    }
+
+    /// <summary>
+    /// 關鍵字排名：詞越少見分數越高（IDF），所以「可以」「多少」這類到處都有的字組影響很小。
+    /// 命中的詞佔整個問題的比重太低時視為巧合，不列入；否則它會在合併時擠掉向量搜尋找到的正確段落。
+    /// 完整命中型號或錯誤代碼則一律列入，因為那正是向量搜尋的弱點。
+    /// </summary>
+    private static async Task<IReadOnlyList<Guid>> KeywordRankAsync(AppDbContext db, string query, CancellationToken ct)
+    {
+        var terms = QueryTerms.Extract(query).ToArray();
+        if (terms.Length == 0) return [];
+
+        var patterns = terms.Select(t => "%" + QueryTerms.EscapeLike(t) + "%").ToArray();
+        var codes = terms.Select(QueryTerms.IsCode).ToArray();
+        return await db.Database.SqlQuery<Guid>($"""
+            WITH ready AS (
+                SELECT c."Id", c."Text" FROM "Chunks" c JOIN "Documents" d ON d."Id" = c."DocumentId"
+                WHERE d."Status" = {nameof(DocumentStatus.Ready)}
+            ), terms AS (
+                SELECT * FROM unnest({terms}, {patterns}, {codes}) AS t(term, pattern, is_code)
+            ), hits AS (
+                SELECT r."Id", t.term, t.is_code FROM ready r JOIN terms t ON r."Text" ILIKE t.pattern
+            ), weights AS (
+                SELECT t.term, ln(1 + (n.total - count(h."Id") + 0.5) / (count(h."Id") + 0.5)) AS weight
+                FROM terms t CROSS JOIN (SELECT count(*) AS total FROM ready) n LEFT JOIN hits h ON h.term = t.term
+                GROUP BY t.term, n.total
+            )
+            SELECT h."Id" AS "Value" FROM hits h JOIN weights w ON w.term = h.term
+            GROUP BY h."Id"
+            HAVING sum(w.weight) >= {MinKeywordCoverage} * (SELECT sum(weight) FROM weights) OR bool_or(h.is_code)
+            ORDER BY sum(w.weight) DESC, h."Id"
+            LIMIT {CandidatesPerList}
+            """).ToListAsync(ct);
     }
 }
