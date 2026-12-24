@@ -1,0 +1,7 @@
+[
+  { "line": "汽車車體損失保險", "name": "保單條款", "kind": "PolicyTerms", "effectiveFrom": "2025-01-01", "file": "car-terms-2025.md" },
+  { "line": "汽車車體損失保險", "name": "保單條款", "kind": "PolicyTerms", "effectiveFrom": "2026-07-01", "file": "car-terms-2026.md" },
+  { "line": "汽車車體損失保險", "name": "核保準則", "kind": "UnderwritingGuide", "effectiveFrom": "2025-01-01", "file": "car-guide-2025.md" },
+  { "line": "商業火災保險", "name": "保單條款", "kind": "PolicyTerms", "effectiveFrom": "2025-01-01", "file": "fire-terms-2025.md" },
+  { "line": "商業火災保險", "name": "核保準則", "kind": "UnderwritingGuide", "effectiveFrom": "2025-01-01", "file": "fire-guide-2025.md" }
+]

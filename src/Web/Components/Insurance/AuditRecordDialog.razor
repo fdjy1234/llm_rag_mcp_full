@@ -1,0 +1,39 @@
+@using System.Text.Json
+@inject AdviceService Advice
+
+<MudDialog>
+    <DialogContent>
+        @if (_record is null) { <MudProgressLinear Indeterminate="true" /> }
+        else
+        {
+            <div class="doc-view">
+                <AdviceView Record="_record" />
+                <h3>當時的案件資料</h3>
+                <CaseDetails Case="_case!" />
+                @if (_record.Notes.Length > 0) { <p>承辦人員補充：@_record.Notes</p> }
+                @Raw("實際送給模型的內容", _record.Prompt)
+                @Raw("模型的原始輸出", _record.RawOutput)
+                <p class="muted advice-meta">紀錄編號 @_record.Id</p>
+            </div>
+        }
+    </DialogContent>
+    <DialogActions><MudButton OnClick="() => Dialog.Close()">關閉</MudButton></DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
+    [Parameter] public Guid RecordId { get; set; }
+
+    private AdviceRecord? _record;
+    private CaseFile? _case;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var record = await Advice.GetAsync(RecordId);
+        _case = JsonSerializer.Deserialize<CaseFile>(record!.CaseJson, AdviceService.Json);
+        _record = record;
+    }
+
+    private static RenderFragment Raw(string title, string text) => text.Length == 0 ? _ => { } :
+        @<details class="sources"><summary>@title</summary><pre class="plain-text advice-raw">@text</pre></details>;
+}

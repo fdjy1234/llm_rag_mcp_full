@@ -1,0 +1,92 @@
+@using System.Text.Json
+
+@* 一筆建議的內容：結論、理由與條款依據、缺少資料、需確認事項、人員決定 *@
+<article class="advice" aria-label="@($"{Record.CaseNo} 的建議")">
+    @if (Record.Status == AdviceStatus.Failed)
+    {
+        <MudAlert Severity="Severity.Error" Variant="Variant.Outlined">這次沒有產生建議：@Record.Error</MudAlert>
+    }
+    else if (_result is not null)
+    {
+        <div class="advice-conclusion @(_result.Conclusion == AdviceService.Insufficient ? "is-insufficient" : "")">
+            <span class="muted">AI 建議（僅供參考，由承辦人員決定）</span>
+            <strong>@_result.Conclusion</strong>
+            @if (_result.Summary.Length > 0) { <p>@_result.Summary</p> }
+        </div>
+
+        @if (_result.Reasons.Count > 0)
+        {
+            <h3>理由</h3>
+            <ol class="advice-list">
+                @foreach (var reason in _result.Reasons)
+                {
+                    <li>
+                        @reason.Text
+                        @foreach (var number in reason.Sources) { <span class="cite" title="@SourceTitle(number)">[@number]</span> }
+                        @if (reason.Sources.Count == 0) { <span class="no-basis">無條款依據，請自行查證</span> }
+                    </li>
+                }
+            </ol>
+        }
+        @Items("缺少的資料", _result.Missing)
+        @Items("需人工確認", _result.Confirm)
+    }
+
+    @if (_sources.Count > 0)
+    {
+        <details class="sources">
+            <summary>提供給模型的條款段落（@_sources.Count）</summary>
+            <ul>
+                @foreach (var s in _sources)
+                {
+                    <li>
+                        <div class="source-head">
+                            <span class="cite">[@s.Number]</span><span class="source-file">@s.FileName</span>
+                            <span class="muted">@s.Location()</span>
+                        </div>
+                        <div class="advice-source-text">@s.Text</div>
+                    </li>
+                }
+            </ul>
+        </details>
+    }
+    <p class="muted advice-meta">
+        @TaiwanTime.FromUtc(Record.CreatedAt).ToString("yyyy-MM-dd HH:mm") · @Record.Actor@(Record.ActorVerified ? "" : "（未驗證）")
+        · 模型 @Record.ModelName · 提示詞 @Record.PromptVersion · 耗時 @((Record.DurationMs / 1000.0).ToString("0.0")) 秒
+    </p>
+
+    @if (Record.Decisions.Count > 0)
+    {
+        <h3>人員決定</h3>
+        <ul class="advice-list decisions">
+            @foreach (var (d, i) in Record.Decisions.Select((d, i) => (d, i)))
+            {
+                <li>
+                    <strong>@d.Kind.Label()</strong>@(i == 0 && Record.Decisions.Count > 1 ? "（最新）" : "")：@d.Reason
+                    <div class="muted">@TaiwanTime.FromUtc(d.CreatedAt).ToString("yyyy-MM-dd HH:mm") · @d.Actor@(d.ActorVerified ? "" : "（未驗證）")</div>
+                </li>
+            }
+        </ul>
+    }
+</article>
+
+@code {
+    [Parameter, EditorRequired] public AdviceRecord Record { get; set; } = default!;
+
+    private AdviceResult? _result;
+    private List<AdviceSource> _sources = [];
+
+    protected override void OnParametersSet()
+    {
+        _result = Record.ResultJson is null ? null : JsonSerializer.Deserialize<AdviceResult>(Record.ResultJson, AdviceService.Json);
+        _sources = JsonSerializer.Deserialize<List<AdviceSource>>(Record.SourcesJson, AdviceService.Json) ?? [];
+    }
+
+    private string SourceTitle(int number) => _sources.FirstOrDefault(s => s.Number == number) is { } s ? $"{s.FileName} {s.Location()}\n{s.Text}" : "";
+
+    private static RenderFragment Items(string title, IReadOnlyList<string> items) => items.Count == 0 ? _ => { } :
+        @<text>
+            <h3>@title</h3>
+            <ul class="advice-list">@foreach (var item in items) { <li>@item</li> }</ul>
+        </text>;
+}

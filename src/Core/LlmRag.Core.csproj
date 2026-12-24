@@ -16,6 +16,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Cases/Simulated/*.json" LogicalName="Simulated/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Cases/Simulated/clauses/*.md" LogicalName="Simulated/clauses/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="LlmRag.Eval" />
     <InternalsVisibleTo Include="LlmRag.Tests" />
   </ItemGroup>

@@ -1,0 +1,70 @@
+@page "/audit"
+@inject AdviceService Advice
+@inject IDialogService Dialogs
+
+<PageTitle>查核紀錄</PageTitle>
+
+<div class="workspace workspace-single">
+    <section class="panel is-active" aria-label="查核紀錄">
+        <div class="panel-header">
+            <div>
+                <h1 class="page-title">查核紀錄</h1>
+                <MudText Typo="Typo.caption" Class="muted">只能新增，不能修改或刪除</MudText>
+            </div>
+            <MudButton Href="@ExportUrl" download Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Download">匯出 CSV</MudButton>
+        </div>
+        <div class="panel-body">
+            <div class="audit-filter">
+                <MudTextField @bind-Value="_caseNo" @bind-Value:after="LoadAsync" Label="案件編號" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
+                <MudTextField @bind-Value="_actor" @bind-Value:after="LoadAsync" Label="人員" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
+                <MudDatePicker @bind-Date="_from" @bind-Date:after="LoadAsync" Label="開始日期" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
+                <MudDatePicker @bind-Date="_to" @bind-Date:after="LoadAsync" Label="結束日期" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
+            </div>
+            @if (_records.Count == Limit) { <p class="muted">只顯示最新 @Limit 筆；匯出的 CSV 包含全部符合的紀錄。</p> }
+            @if (_records.Count == 0)
+            {
+                <div class="empty-state">
+                    <MudIcon Icon="@Icons.Material.Outlined.FactCheck" Size="Size.Large" />
+                    <div class="empty-title">沒有符合的紀錄</div>
+                    <MudButton Href="cases">前往案件建議</MudButton>
+                </div>
+            }
+            <ul class="case-list">
+                @foreach (var r in _records)
+                {
+                    <li @key="r.Id">
+                        <button type="button" class="case-item audit-item" @onclick="() => OpenAsync(r)">
+                            <span class="muted">@TaiwanTime.FromUtc(r.CreatedAt).ToString("yyyy-MM-dd HH:mm") · @r.CaseNo · @r.Actor</span>
+                            <span class="case-title">@(r.Status == AdviceStatus.Failed ? $"失敗：{r.Error}" : r.Conclusion)</span>
+                            <span class="muted">@(r.Decisions.Count > 0 ? $"人員決定：{r.Decisions[0].Kind.Label()}（{r.Decisions[0].Actor}）" : r.Status == AdviceStatus.Failed ? "" : "人員尚未決定")</span>
+                        </button>
+                    </li>
+                }
+            </ul>
+        </div>
+    </section>
+</div>
+
+@code {
+    private const int Limit = 200;
+
+    private IReadOnlyList<AdviceRecord> _records = [];
+    private string? _caseNo, _actor;
+    private DateTime? _from, _to;
+
+    private AdviceFilter Filter => new(_caseNo, _actor, ToDate(_from), ToDate(_to));
+    private static DateOnly? ToDate(DateTime? value) => value is { } v ? DateOnly.FromDateTime(v) : null;
+
+    private string ExportUrl => Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString("audit/export.csv", new Dictionary<string, string?>
+    {
+        ["caseNo"] = _caseNo, ["actor"] = _actor, ["from"] = Filter.From?.ToString("yyyy-MM-dd"), ["to"] = Filter.To?.ToString("yyyy-MM-dd"),
+    }.Where(p => !string.IsNullOrWhiteSpace(p.Value)));
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync() => _records = await Advice.ListAsync(Filter, Limit);
+
+    private Task OpenAsync(AdviceRecord r) => Dialogs.ShowAsync<AuditRecordDialog>($"{r.CaseNo} 的建議紀錄",
+        new DialogParameters<AuditRecordDialog> { { x => x.RecordId, r.Id } },
+        new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseOnEscapeKey = true, CloseButton = true });
+}

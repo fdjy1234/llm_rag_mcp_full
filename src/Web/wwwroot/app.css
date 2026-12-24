@@ -369,3 +369,70 @@ code, pre { font-family: ui-monospace, "Cascadia Code", "SFMono-Regular", Consol
     .chip-extra { display: none; }
     .status-chips { gap: 4px; margin-right: 0; }
 }
+
+/* ===== 主選單 ===== */
+:root { --main-nav-height: 44px; }
+.main-nav {
+    display: flex; gap: 4px; height: var(--main-nav-height); padding: 0 16px; box-sizing: border-box; overflow-x: auto;
+    background: var(--mud-palette-surface); border-bottom: 1px solid var(--mud-palette-lines-default);
+}
+.main-nav a {
+    display: inline-flex; align-items: center; padding: 0 12px; white-space: nowrap; font-size: 0.9375rem; font-weight: 500;
+    color: var(--mud-palette-text-secondary); text-decoration: none; border-bottom: 2px solid transparent;
+}
+.main-nav a:hover { color: var(--mud-palette-text-primary); }
+.main-nav a.active { color: var(--mud-palette-primary); border-bottom-color: var(--mud-palette-primary); }
+.main-nav a:focus-visible { outline-offset: -2px; }
+.workspace { height: calc(100dvh - var(--mud-appbar-height, 64px) - var(--main-nav-height)); }
+
+/* ===== 案件、條款、查核紀錄 ===== */
+.workspace-single { grid-template-columns: minmax(0, 1fr); }
+.page-title { margin: 0; font-size: 1.05rem; font-weight: 600; line-height: 1.3; }
+h1:focus { outline: none; }   /* 換頁時由程式移到標題的焦點，不是操作目標 */
+.panel-body h3, .doc-view > h3, .advice h3 { margin: 20px 0 8px; font-size: 0.9375rem; font-weight: 600; }
+.panel-body h3 .muted { font-weight: 400; font-size: 0.8125rem; }
+.case-heading { min-width: 0; }
+.back-link { display: none; font-size: 0.875rem; color: var(--mud-palette-primary); }
+.case-list { list-style: none; margin: 12px 0 0; padding: 0; }
+.case-item {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; box-sizing: border-box; padding: 10px 12px;
+    font: inherit; font-size: 0.875rem; text-align: left; color: inherit; text-decoration: none; cursor: pointer;
+    background: none; border: 0; border-bottom: 1px solid var(--mud-palette-lines-default);
+}
+.case-item:hover, .case-item.is-current { background: color-mix(in srgb, var(--mud-palette-primary) 8%, transparent); }
+.case-item:focus-visible { outline-offset: -2px; }
+.case-title { font-size: 0.9375rem; font-weight: 500; overflow-wrap: anywhere; }
+.advice-body > * { max-width: 760px; }
+.case-fields { margin: 12px 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 24px; }
+.case-fields dt { font-size: 0.8125rem; color: var(--mud-palette-text-secondary); }
+.case-fields dd { margin: 0; overflow-wrap: anywhere; }
+.personal { margin-left: 6px; color: var(--mud-palette-warning); }
+.decision-form, .form-stack { display: flex; flex-direction: column; gap: 12px; }
+.decision-form { margin: 20px 0; padding: 16px; border: 1px solid var(--mud-palette-lines-default); border-radius: 12px; }
+.decision-form h3 { margin: 0; }
+.decision-form > .mud-button-root, .form-stack > .mud-button-root { align-self: flex-start; }
+.form-stack > * { flex: none; }
+.field-label { display: block; margin-bottom: 4px; font-size: 0.875rem; }
+.advice-conclusion { padding: 16px; border: 1px solid var(--mud-palette-primary); border-radius: 12px; }
+.advice-conclusion.is-insufficient { border-color: var(--mud-palette-warning); }
+.advice-conclusion .muted { display: block; font-size: 0.8125rem; }
+.advice-conclusion strong { font-size: 1.25rem; }
+.advice-conclusion p { margin: 4px 0 0; }
+.advice-list { margin: 0; padding-left: 1.4em; }
+.advice-list li { margin: 6px 0; overflow-wrap: anywhere; }
+.cite { color: var(--mud-palette-primary); font-weight: 600; }
+.no-basis { color: var(--mud-palette-warning); font-size: 0.8125rem; }
+.advice-source-text { margin-top: 4px; font-size: 0.875rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.advice-meta { font-size: 0.8125rem; overflow-wrap: anywhere; }
+.advice-raw { padding: 8px 12px; }
+.clause-version { display: flex; justify-content: space-between; gap: 8px; padding: 8px 4px; border-bottom: 1px solid var(--mud-palette-lines-default); }
+.clause .doc-list { margin-top: 0; }
+.audit-filter { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+@media (max-width: 959px) {
+    .workspace { height: calc(100dvh - var(--mud-appbar-height, 56px) - var(--main-nav-height)); }
+    .mobile-tabs + .workspace { height: calc(100dvh - var(--mud-appbar-height, 56px) - var(--main-nav-height) - 44px); }
+    .workspace-stack { height: auto; }
+    .workspace-stack > :last-child { order: -1; }   /* 手機先看條款清單，再看新增表單 */
+    .back-link { display: inline-block; padding: 8px 0; }
+    .main-nav { padding: 0 4px; }
+}

@@ -1,0 +1,33 @@
+using LlmRag.Core.Cases;
+using LlmRag.Core.Data;
+
+namespace LlmRag.Core.Advice;
+
+/// <summary>無法產生或記錄建議的原因，可直接顯示給使用者。</summary>
+public class AdviceException(string message) : Exception(message);
+
+/// <summary>一條理由與它依據的段落編號（AdviceSource.Number）。</summary>
+public record AdviceReason(string Text, IReadOnlyList<int> Sources);
+
+public record AdviceResult(string Conclusion, string Summary, IReadOnlyList<AdviceReason> Reasons, IReadOnlyList<string> Missing, IReadOnlyList<string> Confirm);
+
+/// <summary>提供給模型的一個段落，以及它屬於哪一版條款。</summary>
+public record AdviceSource(int Number, Guid DocumentId, string FileName, DateOnly EffectiveFrom, string ContentHash, int ChunkIndex, int? Page, string Text)
+{
+    public string Location() => Page is { } page ? $"第 {page} 頁" : $"第 {ChunkIndex + 1} 段";
+}
+
+/// <summary>查核紀錄的查詢條件。日期為台灣日期，含起訖當天；人員包含產生建議與做決定的人。</summary>
+public record AdviceFilter(string? CaseNo = null, string? Actor = null, DateOnly? From = null, DateOnly? To = null);
+
+public static class AdviceLabels
+{
+    public static string Label(this CaseKind kind) => kind == CaseKind.Claim ? "理賠" : "核保";
+    public static string Label(this ClauseKind kind) => kind == ClauseKind.PolicyTerms ? "保單條款" : "核保準則";
+    public static string Label(this AdviceDecisionKind kind) => kind switch
+    {
+        AdviceDecisionKind.Accepted => "採納",
+        AdviceDecisionKind.Modified => "修改後採納",
+        _ => "不採納",
+    };
+}

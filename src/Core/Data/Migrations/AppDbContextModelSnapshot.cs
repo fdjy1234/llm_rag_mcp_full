@@ -24,6 +24,183 @@ namespace LlmRag.Core.Data.Migrations
             NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "vector");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("LlmRag.Core.Data.AdviceDecision", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Actor")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<bool>("ActorVerified")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("AdviceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AdviceId");
+
+                    b.ToTable("AdviceDecisions");
+                });
+
+            modelBuilder.Entity("LlmRag.Core.Data.AdviceRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Actor")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<bool>("ActorVerified")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateOnly>("BaseDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("CaseJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("CaseKind")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("CaseNo")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Conclusion")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.PrimitiveCollection<Guid[]>("DocumentIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]");
+
+                    b.Property<int>("DurationMs")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Error")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Line")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("ModelName")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("ModelProvider")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Notes")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Prompt")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("PromptVersion")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("RawOutput")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("ResultJson")
+                        .HasColumnType("text");
+
+                    b.Property<string>("SourcesJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CaseNo");
+
+                    b.HasIndex("CreatedAt");
+
+                    b.ToTable("AdviceRecords");
+                });
+
+            modelBuilder.Entity("LlmRag.Core.Data.Clause", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Line")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Line", "Name")
+                        .IsUnique();
+
+                    b.ToTable("Clauses");
+                });
+
+            modelBuilder.Entity("LlmRag.Core.Data.ClauseFile", b =>
+                {
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("Bytes")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(260)
+                        .HasColumnType("character varying(260)");
+
+                    b.HasKey("DocumentId");
+
+                    b.ToTable("ClauseFiles");
+                });
+
             modelBuilder.Entity("LlmRag.Core.Data.Conversation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -53,6 +230,9 @@ namespace LlmRag.Core.Data.Migrations
                     b.Property<int>("ChunkCount")
                         .HasColumnType("integer");
 
+                    b.Property<Guid?>("ClauseId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Content")
                         .IsRequired()
                         .HasColumnType("text");
@@ -64,6 +244,9 @@ namespace LlmRag.Core.Data.Migrations
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly?>("EffectiveFrom")
+                        .HasColumnType("date");
 
                     b.Property<string>("Error")
                         .HasColumnType("text");
@@ -94,6 +277,9 @@ namespace LlmRag.Core.Data.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("FileName")
+                        .IsUnique();
+
+                    b.HasIndex("ClauseId", "EffectiveFrom")
                         .IsUnique();
 
                     b.ToTable("Documents");
@@ -167,6 +353,38 @@ namespace LlmRag.Core.Data.Migrations
                     b.ToTable("Messages");
                 });
 
+            modelBuilder.Entity("LlmRag.Core.Data.AdviceDecision", b =>
+                {
+                    b.HasOne("LlmRag.Core.Data.AdviceRecord", "Advice")
+                        .WithMany("Decisions")
+                        .HasForeignKey("AdviceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Advice");
+                });
+
+            modelBuilder.Entity("LlmRag.Core.Data.ClauseFile", b =>
+                {
+                    b.HasOne("LlmRag.Core.Data.Document", "Document")
+                        .WithOne()
+                        .HasForeignKey("LlmRag.Core.Data.ClauseFile", "DocumentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Document");
+                });
+
+            modelBuilder.Entity("LlmRag.Core.Data.Document", b =>
+                {
+                    b.HasOne("LlmRag.Core.Data.Clause", "Clause")
+                        .WithMany("Versions")
+                        .HasForeignKey("ClauseId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Clause");
+                });
+
             modelBuilder.Entity("LlmRag.Core.Data.DocumentChunk", b =>
                 {
                     b.HasOne("LlmRag.Core.Data.Document", "Document")
@@ -187,6 +405,16 @@ namespace LlmRag.Core.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Conversation");
+                });
+
+            modelBuilder.Entity("LlmRag.Core.Data.AdviceRecord", b =>
+                {
+                    b.Navigation("Decisions");
+                });
+
+            modelBuilder.Entity("LlmRag.Core.Data.Clause", b =>
+                {
+                    b.Navigation("Versions");
                 });
 
             modelBuilder.Entity("LlmRag.Core.Data.Conversation", b =>

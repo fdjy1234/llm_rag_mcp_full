@@ -1,0 +1,43 @@
+@inject AdviceService Advice
+@inject ISnackbar Snackbar
+
+<section class="decision-form" aria-label="記錄決定">
+    <h3>@(Record.Decisions.Count == 0 ? "記錄你的決定" : "更正決定（會新增一筆，原本的保留）")</h3>
+    <MudRadioGroup T="AdviceDecisionKind?" @bind-Value="_kind">
+        @foreach (var kind in Enum.GetValues<AdviceDecisionKind>())
+        {
+            <MudRadio T="AdviceDecisionKind?" Value="kind" Color="Color.Primary" Dense="true">@kind.Label()</MudRadio>
+        }
+    </MudRadioGroup>
+    <MudTextField @bind-Value="_reason" Label="原因" Variant="Variant.Outlined" Lines="2" MaxLength="1000" Immediate="true"
+                  HelperText="修改後採納時，請寫明改了什麼" />
+    @if (_error is not null) { <div class="doc-error" role="alert">@_error</div> }
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="_saving" Class="mt-2">保存決定</MudButton>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public AdviceRecord Record { get; set; } = default!;
+    [Parameter] public string Actor { get; set; } = "";
+    [Parameter] public EventCallback OnSaved { get; set; }
+
+    private AdviceDecisionKind? _kind;
+    private string _reason = "";
+    private string? _error;
+    private bool _saving;
+
+    private async Task SaveAsync()
+    {
+        if (_kind is not { } kind) { _error = "請選擇採納、修改後採納或不採納。"; return; }
+        (_saving, _error) = (true, null);
+        try
+        {
+            await Advice.DecideAsync(Record.Id, kind, _reason, Actor);
+            (_kind, _reason) = (null, "");
+            Snackbar.Add("已保存決定", Severity.Success);
+            await OnSaved.InvokeAsync();
+        }
+        catch (AdviceException ex) { _error = ex.Message; }
+        catch (Exception ex) { _error = $"決定沒有保存：{ex.Message}。請再試一次。"; }
+        finally { _saving = false; }
+    }
+}

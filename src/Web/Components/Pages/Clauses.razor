@@ -1,0 +1,184 @@
+@page "/clauses"
+@implements IDisposable
+@inject ClauseService Service
+@inject DocumentService Docs
+@inject ICaseSource Source
+@inject ImportQueue Queue
+@inject ISnackbar Snackbar
+@inject IDialogService Dialogs
+
+<PageTitle>條款</PageTitle>
+
+<div class="workspace workspace-stack">
+    <section class="panel is-active" aria-label="新增條款版本">
+        <div class="panel-header"><h2 class="page-title">新增版本</h2></div>
+        <div class="panel-body form-stack">
+            <MudAutocomplete T="string" @bind-Value="_line" Label="險種" Variant="Variant.Outlined" SearchFunc="SearchLinesAsync"
+                             CoerceText="false" CoerceValue="true" ResetValueOnEmptyText="true" MaxLength="80" HelperText="必須與核保理賠系統的險種名稱相同" />
+            <MudAutocomplete T="string" @bind-Value="_name" Label="條款名稱" Variant="Variant.Outlined" SearchFunc="SearchNamesAsync"
+                             CoerceText="false" CoerceValue="true" ResetValueOnEmptyText="true" MaxLength="80" HelperText="改版時請選同一個名稱，例如「保單條款」" />
+            <MudSelect T="ClauseKind" @bind-Value="_kind" Label="類別" Variant="Variant.Outlined">
+                @foreach (var kind in Enum.GetValues<ClauseKind>()) { <MudSelectItem T="ClauseKind" Value="kind">@kind.Label()</MudSelectItem> }
+            </MudSelect>
+            <MudDatePicker @bind-Date="_from" Label="生效日" Variant="Variant.Outlined" DateFormat="yyyy-MM-dd" Editable="true" Placeholder="yyyy-MM-dd"
+                           HelperText="基準日在這一天（含）之後的案件適用此版本" />
+            <div>
+                <label for="clause-file" class="field-label">檔案（PDF、.docx、.md、.txt）</label>
+                <InputFile @key="_fileKey" id="clause-file" OnChange="e => _file = e.File" accept="@string.Join(',', DocumentConverter.Extensions)" />
+            </div>
+            @if (_error is not null) { <div class="doc-error" role="alert">@_error</div> }
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AddAsync" Disabled="_saving">新增版本</MudButton>
+        </div>
+    </section>
+
+    <section class="panel is-active" aria-label="條款與版本">
+        <div class="panel-header">
+            <div>
+                <h1 class="page-title">條款</h1>
+                <MudText Typo="Typo.caption" Class="muted">舊版一直保留；案件依基準日選用版本</MudText>
+            </div>
+            @if (Source.IsSimulated) { <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="AddSamplesAsync" Disabled="_saving">載入虛構範例</MudButton> }
+        </div>
+        <div class="panel-body">
+            @if (_clauses.Count == 0)
+            {
+                <div class="empty-state">
+                    <MudIcon Icon="@Icons.Material.Outlined.Gavel" Size="Size.Large" />
+                    <div class="empty-title">還沒有條款</div>
+                    <div class="muted">新增條款版本後，才能對案件提出建議。</div>
+                </div>
+            }
+            @foreach (var clause in _clauses)
+            {
+                <section class="clause" @key="clause.Id">
+                    <h3>@clause.Line － @clause.Name @if (clause.Name != clause.Kind.Label()) { <span class="muted">@clause.Kind.Label()</span> }</h3>
+                    <ul class="doc-list">
+                        @foreach (var v in clause.Versions)
+                        {
+                            <li class="clause-version" @key="v.Id">
+                                <div class="doc-main">
+                                    <strong>@v.EffectiveFrom?.ToString("yyyy-MM-dd") 生效</strong>
+                                    <span class="muted">@State(clause, v)</span>
+                                    @if (v.Error is not null) { <div class="doc-error">@v.Error</div> }
+                                </div>
+                                <div class="doc-actions">
+                                    <MudTooltip Text="檢視內容"><MudIconButton Icon="@Icons.Material.Outlined.Visibility" Size="Size.Small" OnClick="() => ViewAsync(v)" aria-label="@($"檢視 {v.FileName}")" /></MudTooltip>
+                                    <MudTooltip Text="下載原始檔"><MudIconButton Icon="@Icons.Material.Outlined.Download" Size="Size.Small" Href="@($"clauses/{v.Id}/file")" download aria-label="@($"下載 {v.FileName} 的原始檔")" /></MudTooltip>
+                                    <MudTooltip Text="刪除版本"><MudIconButton Icon="@Icons.Material.Outlined.DeleteOutline" Size="Size.Small" OnClick="() => DeleteAsync(clause, v)" aria-label="@($"刪除 {v.FileName}")" /></MudTooltip>
+                                </div>
+                            </li>
+                        }
+                    </ul>
+                </section>
+            }
+        </div>
+    </section>
+</div>
+
+@code {
+    private IReadOnlyList<Clause> _clauses = [];
+    private IReadOnlyList<string> _caseLines = [];
+    private string? _line, _name, _error;
+    private ClauseKind _kind;
+    private DateTime? _from;
+    private IBrowserFile? _file;
+    private int _fileKey;
+    private bool _saving;
+    private Timer? _timer;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        try { _caseLines = (await Source.ListAsync()).Select(c => c.Line).Distinct().ToList(); }
+        catch { /* 只是輸入建議，來源系統連不上時仍可自行輸入 */ }
+        _timer = new Timer(_ => InvokeAsync(PollAsync), null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2));
+    }
+
+    private async Task LoadAsync() => _clauses = await Service.ListAsync();
+
+    private async Task PollAsync()
+    {
+        if (!_clauses.Any(c => c.Versions.Any(v => v.IsProcessing))) return;
+        await LoadAsync();
+        StateHasChanged();
+    }
+
+    private Task<IEnumerable<string>> SearchLinesAsync(string? text, CancellationToken ct) =>
+        Task.FromResult(Matching(_caseLines.Concat(_clauses.Select(c => c.Line)), text));
+
+    private Task<IEnumerable<string>> SearchNamesAsync(string? text, CancellationToken ct) =>
+        Task.FromResult(Matching(_clauses.Where(c => c.Line == _line).Select(c => c.Name).Concat(Enum.GetValues<ClauseKind>().Select(k => k.Label())), text));
+
+    private static IEnumerable<string> Matching(IEnumerable<string> options, string? text) =>
+        options.Distinct().Where(o => string.IsNullOrWhiteSpace(text) || o.Contains(text.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    private static string State(Clause clause, Document v)
+    {
+        if (v.Status == DocumentStatus.Failed) return "處理失敗，請用同一生效日重新上傳";
+        if (v.IsProcessing) return v.TotalChunks == 0 ? "排隊中…" : $"處理中 {v.ProcessedChunks} / {v.TotalChunks} 段";
+        var today = TaiwanTime.Today;
+        var use = v.EffectiveFrom > today ? "尚未生效"
+            : clause.Versions.Any(n => n.EffectiveFrom <= today && n.EffectiveFrom > v.EffectiveFrom) ? "舊版，仍用於基準日較早的案件"
+            : "現行版本";
+        return $"{use} · {v.ChunkCount} 段";
+    }
+
+    private async Task AddAsync()
+    {
+        _error = string.IsNullOrWhiteSpace(_line) || string.IsNullOrWhiteSpace(_name) ? "請填寫險種與條款名稱。"
+            : _from is null ? "請填寫生效日。" : _file is null ? "請選擇檔案。" : null;
+        if (_error is not null) return;
+        _saving = true;
+        try
+        {
+            await using var stream = _file!.OpenReadStream(DocumentConverter.MaxBytes + 1);
+            using var buffer = new MemoryStream();
+            await stream.CopyToAsync(buffer);
+            var queued = await Service.QueueVersionAsync(_line!, _name!, _kind, DateOnly.FromDateTime(_from!.Value), _file.Name, buffer.ToArray());
+            Queue.Enqueue(queued.DocumentId);
+            Snackbar.Add($"已新增「{_line}－{_name}」{_from:yyyy-MM-dd} 生效的版本，正在處理", Severity.Success);
+            (_from, _file) = (null, null);
+            _fileKey++;
+        }
+        catch (ImportException ex) { _error = ex.Message; }
+        catch (IOException) { _error = "檔案超過 20 MB 上限。"; }
+        catch (Exception ex) { _error = $"新增失敗：{ex.Message}"; }
+        finally { _saving = false; }
+        await LoadAsync();
+    }
+
+    private async Task AddSamplesAsync()
+    {
+        _saving = true;
+        try
+        {
+            var ids = await Service.QueueSamplesAsync();
+            foreach (var id in ids) Queue.Enqueue(id);
+            Snackbar.Add(ids.Count == 0 ? "範例條款都已經載入過了" : $"已載入 {ids.Count} 個虛構條款版本，正在處理", Severity.Info);
+        }
+        catch (ImportException ex) { Snackbar.Add(ex.Message, Severity.Error); }
+        finally { _saving = false; }
+        await LoadAsync();
+    }
+
+    private Task ViewAsync(Document v) => Dialogs.ShowAsync<DocumentViewDialog>(v.FileName,
+        new DialogParameters<DocumentViewDialog> { { x => x.DocumentId, v.Id } },
+        new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseOnEscapeKey = true, CloseButton = true });
+
+    private async Task DeleteAsync(Clause clause, Document v)
+    {
+        var older = clause.Versions.FirstOrDefault(o => o.EffectiveFrom < v.EffectiveFrom);
+        var effect = older is null ? "之後，基準日適用它的案件會沒有條款可用。" : $"之後，原本適用它的案件會改用 {older.EffectiveFrom:yyyy-MM-dd} 生效的版本。";
+        var confirmed = await Dialogs.ShowMessageBoxAsync("刪除條款版本", $"確定要刪除「{v.FileName}」和它的原始檔嗎？{effect}此動作無法復原。", yesText: "刪除版本", cancelText: "取消");
+        if (confirmed != true) return;
+        try
+        {
+            await Docs.DeleteAsync(v.Id);
+            Snackbar.Add($"已刪除「{v.FileName}」", Severity.Normal);
+        }
+        catch (DocumentInUseException ex) { Snackbar.Add(ex.Message, Severity.Warning); }
+        await LoadAsync();
+    }
+
+    public void Dispose() => _timer?.Dispose();
+}

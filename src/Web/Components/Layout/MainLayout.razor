@@ -44,6 +44,12 @@
     </MudAppBar>
 
     <MudMainContent>
+        <nav class="main-nav" aria-label="主選單">
+            <NavLink href="" Match="NavLinkMatch.All">知識助理</NavLink>
+            <NavLink href="cases">案件建議</NavLink>
+            <NavLink href="clauses">條款</NavLink>
+            <NavLink href="audit">查核紀錄</NavLink>
+        </nav>
         <CascadingValue Value="_status">
             @Body
         </CascadingValue>

@@ -136,7 +136,7 @@
 
     private async Task LoadAsync()
     {
-        _docs = await Docs.ListAsync();
+        _docs = (await Docs.ListAsync()).Where(d => d.ClauseId is null).ToList();   // 條款版本在「條款」頁管理
         _loading = false;
         foreach (var doc in _docs.Where(d => !d.IsProcessing && _watching.Remove(d.Id)))
         {

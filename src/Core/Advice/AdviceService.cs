@@ -1,0 +1,173 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.Unicode;
+using LlmRag.Core.Cases;
+using LlmRag.Core.Data;
+using LlmRag.Core.Rag;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.AI;
+
+namespace LlmRag.Core.Advice;
+
+/// <summary>
+/// 案件建議：讀案件 → 依基準日選條款版本 → 找段落 → 模型輸出 → 檢查 → 保存。
+/// 一旦開始處理，不論成功、失敗或中斷都會留下查核紀錄；紀錄存不進去就不會回傳建議。
+/// </summary>
+public class AdviceService(IDbContextFactory<AppDbContext> dbFactory, ICaseSource cases, SearchService search, IChatClient chat)
+{
+    public const string Insufficient = "資料不足，無法建議";
+    private const int ChunksPerQuery = 3;
+
+    /// <summary>紀錄用的 JSON 格式。中文不轉成 \u 編碼，直接查資料庫時才看得懂。</summary>
+    public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() },
+        Encoder = JavaScriptEncoder.Create(UnicodeRanges.All),
+    };
+
+    /// <summary>無法開始（找不到案件、沒有適用的條款等）時丟出 AdviceException；開始之後的失敗記在回傳的紀錄裡。</summary>
+    public async Task<AdviceRecord> GenerateAsync(string caseNo, string notes, string actor, CancellationToken ct = default)
+    {
+        (caseNo, notes, actor) = (caseNo.Trim(), notes.Trim(), actor.Trim());
+        if (actor.Length == 0) throw new AdviceException("請填寫承辦人員姓名。");
+        var file = await cases.GetAsync(caseNo, ct) ?? throw new AdviceException($"找不到案件 {caseNo}。");
+        var versions = await SelectVersionsAsync(file, ct);
+
+        var metadata = chat.GetService(typeof(ChatClientMetadata)) as ChatClientMetadata;
+        var record = new AdviceRecord
+        {
+            Actor = actor, CaseNo = file.CaseNo, CaseKind = file.Kind.ToString(), Line = file.Line, BaseDate = file.BaseDate,
+            CaseJson = JsonSerializer.Serialize(file, Json), Notes = notes, DocumentIds = versions.Select(v => v.Id).ToArray(),
+            ModelProvider = metadata?.ProviderName ?? "", ModelName = metadata?.DefaultModelId ?? "未知",
+            PromptVersion = AdvicePrompt.Version,
+        };
+        var output = new StringBuilder();
+        var clock = Stopwatch.StartNew();
+        try
+        {
+            var sources = await FindSourcesAsync(file, notes, versions, ct);
+            record.SourcesJson = JsonSerializer.Serialize(sources, Json);
+            if (sources.Count == 0) throw new AdviceException("在適用的條款版本裡找不到任何段落。");
+
+            var (system, user) = (AdvicePrompt.System(file.Kind), AdvicePrompt.User(file, notes, sources));
+            record.Prompt = system + "\n\n" + user;
+            var options = new ChatOptions { Temperature = 0, ResponseFormat = ChatResponseFormat.ForJsonSchema(AdvicePrompt.Schema(file.Kind), "advice") };
+            await foreach (var update in chat.GetStreamingResponseAsync([new(ChatRole.System, system), new(ChatRole.User, user)], options, ct))
+            {
+                output.Append(update.Text);
+                if (!string.IsNullOrEmpty(update.ModelId)) record.ModelName = update.ModelId;   // 以實際回應的模型為準
+            }
+
+            var result = AdvicePrompt.Parse(output.ToString(), file.Kind, sources.Count);
+            (record.Status, record.Conclusion, record.ResultJson) = (AdviceStatus.Completed, result.Conclusion, JsonSerializer.Serialize(result, Json));
+        }
+        catch (Exception ex)
+        {
+            Fail(record, ex is OperationCanceledException && ct.IsCancellationRequested ? "產生途中被人員中斷。" : ex.Message);
+        }
+        record.RawOutput = output.ToString();
+        record.DurationMs = (int)clock.ElapsedMilliseconds;
+        await SaveAsync(record);
+        return record;
+    }
+
+    private static void Fail(AdviceRecord record, string error) =>
+        (record.Status, record.Error, record.Conclusion, record.ResultJson) = (AdviceStatus.Failed, error, "", null);
+
+    /// <summary>
+    /// 每份條款取生效日不晚於基準日的最新一版。最新一版還不能用時直接拒絕，絕不退回舊版。
+    /// 理賠只看保單條款，而且一定要有；核保另外一定要有核保準則。
+    /// </summary>
+    private async Task<IReadOnlyList<Document>> SelectVersionsAsync(CaseFile file, CancellationToken ct)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var candidates = await db.Documents.AsNoTracking()
+            .Where(d => d.Clause!.Line == file.Line && d.EffectiveFrom <= file.BaseDate)
+            .Where(d => file.Kind == CaseKind.Underwriting || d.Clause!.Kind == ClauseKind.PolicyTerms)
+            .Select(d => new Document
+            {
+                Id = d.Id, FileName = d.FileName, ContentHash = d.ContentHash, Status = d.Status,
+                ClauseId = d.ClauseId, Clause = d.Clause, EffectiveFrom = d.EffectiveFrom,
+            })
+            .ToListAsync(ct);
+        var versions = candidates.GroupBy(d => d.ClauseId).Select(g => g.MaxBy(d => d.EffectiveFrom)!).OrderBy(d => d.FileName).ToList();
+
+        var required = file.Kind == CaseKind.Claim ? ClauseKind.PolicyTerms : ClauseKind.UnderwritingGuide;
+        if (!versions.Any(v => v.Clause!.Kind == required))
+            throw new AdviceException($"「{file.Line}」沒有在 {file.BaseDate:yyyy-MM-dd}（{file.BaseDateLabel}）適用的{required.Label()}，請先到「條款」頁新增。");
+        if (versions.FirstOrDefault(v => v.Status != DocumentStatus.Ready) is { } notReady)
+            throw new AdviceException($"適用的條款「{notReady.FileName}」尚未處理完成，請稍後再試；若處理失敗，請到「條款」頁重新上傳。");
+        return versions;
+    }
+
+    private async Task<IReadOnlyList<AdviceSource>> FindSourcesAsync(CaseFile file, string notes, IReadOnlyList<Document> versions, CancellationToken ct)
+    {
+        var byId = versions.ToDictionary(v => v.Id);
+        var hits = new Dictionary<(Guid, int), SearchResult>();
+        foreach (var query in AdvicePrompt.Queries(file, notes))
+            foreach (var hit in await search.SearchAsync(query, ChunksPerQuery, ct, byId.Keys))
+                hits.TryAdd((hit.DocumentId, hit.ChunkIndex), hit);
+
+        return hits.Values.OrderBy(h => h.FileName, StringComparer.Ordinal).ThenBy(h => h.ChunkIndex)
+            .Select((h, i) => new AdviceSource(i + 1, h.DocumentId, h.FileName, byId[h.DocumentId].EffectiveFrom!.Value,
+                byId[h.DocumentId].ContentHash, h.ChunkIndex, h.Page, h.Text))
+            .ToList();
+    }
+
+    /// <summary>不接受取消：建議已經產生，紀錄就一定要留下。</summary>
+    private async Task SaveAsync(AdviceRecord record)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        // 鎖住條款版本到保存完成，刪除文件時才看得到這筆紀錄（見 DocumentService.DeleteAsync）
+        var ids = record.DocumentIds;
+        var remaining = await db.Database.SqlQuery<Guid>($"""SELECT "Id" AS "Value" FROM "Documents" WHERE "Id" = ANY({ids}) FOR SHARE""").ToListAsync();
+        if (remaining.Count != ids.Length && record.Status == AdviceStatus.Completed)
+            Fail(record, "產生途中，適用的條款版本被刪除，請重新產生。");
+        db.AdviceRecords.Add(record);
+        await db.SaveChangesAsync();
+        await transaction.CommitAsync();
+    }
+
+    /// <summary>記錄人員的決定。只會新增；要更正就再記一筆，以最新的為準。</summary>
+    public async Task<AdviceDecision> DecideAsync(Guid adviceId, AdviceDecisionKind kind, string reason, string actor, CancellationToken ct = default)
+    {
+        (reason, actor) = (reason.Trim(), actor.Trim());
+        if (actor.Length == 0) throw new AdviceException("請填寫承辦人員姓名。");
+        if (reason.Length == 0) throw new AdviceException("請填寫決定的原因。");
+
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        if (!await db.AdviceRecords.AnyAsync(a => a.Id == adviceId && a.Status == AdviceStatus.Completed, ct))
+            throw new AdviceException("這筆建議不存在或沒有成功產生，不能記錄決定。");
+        var decision = new AdviceDecision { AdviceId = adviceId, Kind = kind, Reason = reason, Actor = actor };
+        db.AdviceDecisions.Add(decision);
+        await db.SaveChangesAsync(ct);
+        return decision;
+    }
+
+    /// <summary>符合條件的紀錄，新到舊；決定也是新到舊。</summary>
+    public async Task<IReadOnlyList<AdviceRecord>> ListAsync(AdviceFilter filter, int limit = 200, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var query = db.AdviceRecords.AsNoTracking();
+        if (filter.CaseNo?.Trim() is { Length: > 0 } caseNo) query = query.Where(a => a.CaseNo.Contains(caseNo));
+        if (filter.Actor?.Trim() is { Length: > 0 } actor)
+            query = query.Where(a => a.Actor.Contains(actor) || a.Decisions.Any(d => d.Actor.Contains(actor)));
+        if (filter.From is { } from) { var start = TaiwanTime.StartOfDayUtc(from); query = query.Where(a => a.CreatedAt >= start); }
+        if (filter.To is { } to) { var end = TaiwanTime.StartOfDayUtc(to.AddDays(1)); query = query.Where(a => a.CreatedAt < end); }
+        return await query.OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.Id).Take(limit)
+            .Include(a => a.Decisions.OrderByDescending(d => d.CreatedAt).ThenByDescending(d => d.Id))
+            .ToListAsync(ct);
+    }
+
+    public async Task<AdviceRecord?> GetAsync(Guid id, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return await db.AdviceRecords.AsNoTracking()
+            .Include(a => a.Decisions.OrderByDescending(d => d.CreatedAt).ThenByDescending(d => d.Id))
+            .FirstOrDefaultAsync(a => a.Id == id, ct);
+    }
+}
