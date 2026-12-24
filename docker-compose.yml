@@ -28,6 +28,12 @@ services:
       Ollama__Url: http://host.docker.internal:11434
       Ollama__ChatModel: ${OLLAMA_CHAT_MODEL:-qwen3:30b-a3b}
       Ollama__EmbeddingModel: ${OLLAMA_EMBEDDING_MODEL:-bge-m3}
+      # 換成外部模型：LLM_PROVIDER=openai，並設定網址、模型與金鑰（見 README「更換聊天模型」）
+      Llm__Provider: ${LLM_PROVIDER:-ollama}
+      Llm__Url: ${LLM_URL:-}
+      Llm__Model: ${LLM_MODEL:-}
+      Llm__ApiKey: ${LLM_API_KEY:-}
+      Llm__OmitTemperature: ${LLM_OMIT_TEMPERATURE:-}
       McpServer__Dll: /app/mcp/LlmRag.McpServer.dll
       McpServer__DocumentsApiUrl: http://localhost:8080
       DOCUMENTS_API_KEY: ${DOCUMENTS_API_KEY:-}   # 從外部程式呼叫 /api 時才需要；沒設定就自動產生

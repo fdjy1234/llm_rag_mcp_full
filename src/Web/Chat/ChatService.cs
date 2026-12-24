@@ -138,7 +138,7 @@ public class ChatService(IChatClient chat, ConversationStore store, SearchServic
 
     private static string Describe(Exception ex) => ex switch
     {
-        HttpRequestException => $"連不到 Ollama，請確認它已啟動、並已下載模型。（{ex.Message}）",
+        HttpRequestException => $"連不到聊天模型，請確認服務已啟動、設定正確。（{ex.Message}）",
         _ => $"回答失敗：{ex.Message}",
     };
 

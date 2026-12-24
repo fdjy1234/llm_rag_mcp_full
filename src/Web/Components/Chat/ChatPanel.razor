@@ -42,7 +42,7 @@
 @if (Status is { OllamaUp: false })
 {
     <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true" Class="banner">
-        連不到 Ollama（@Status.OllamaError）。請先啟動 Ollama，聊天與上傳文件都需要它。
+        連不到 Ollama（@Status.OllamaError）。請先啟動 Ollama，查詢知識庫與上傳文件都需要它。
     </MudAlert>
 }
 else if (Status is { MissingModels.Count: > 0 })
@@ -50,6 +50,12 @@ else if (Status is { MissingModels.Count: > 0 })
     <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="banner">
         缺少模型：@string.Join("、", Status.MissingModels)。請執行
         <code>@string.Join("；", Status.MissingModels.Select(m => $"ollama pull {m}"))</code>
+    </MudAlert>
+}
+@if (Status is { LlmError: { } llmError })
+{
+    <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true" Class="banner">
+        聊天模型暫時不可用：@llmError。請系統管理員檢查模型設定。
     </MudAlert>
 }
 @if (Status is { McpError: not null })

@@ -135,6 +135,23 @@ curl.exe -H "X-Api-Key: 你設定的金鑰" -F "file=@docs/sample/退貨與退�
 >
 > 其他網站經由瀏覽器送來的請求會被拒絕（403），`Host` 不是本機名稱的請求也會被拒絕（400）。compose 只把 8080 開放給本機（`127.0.0.1`）；要讓其他機器連線，請在前面加上 HTTPS，否則密碼與登入 cookie 會以明文傳送。
 
+## 更換聊天模型
+
+聊天與案件建議預設使用本機 Ollama，可以改用任何 OpenAI 相容端點（OpenAI、Azure OpenAI 的 `/openai/v1`、vLLM、公司內部閘道）。在 `.env` 設定後重新啟動：
+
+```
+LLM_PROVIDER=openai
+LLM_URL=https://api.example.com/v1
+LLM_MODEL=模型名稱
+LLM_API_KEY=金鑰
+```
+
+- 模型不接受 `temperature` 參數時（部分推理模型），再加上 `LLM_OMIT_TEMPERATURE=true`。
+- 設定不完整時系統會拒絕啟動，原因在 `docker compose logs web`。
+- 向量模型仍使用本機 Ollama，知識庫不必重新索引。
+- **對話、查到的文件段落與案件內容會送到該端點**，畫面上方會顯示「外部模型」。啟用前須先經法遵與資安確認。
+- 更換前先用核保理賠題庫比較新舊模型，見 [`eval/README.md`](eval/README.md)。
+
 ## 設定
 
 以環境變數設定（巢狀用雙底線）。`docker-compose.yml` 已設好預設值。
@@ -147,6 +164,7 @@ curl.exe -H "X-Api-Key: 你設定的金鑰" -F "file=@docs/sample/退貨與退�
 | `Ollama__EmbeddingModel` | `bge-m3` | 向量模型（1024 維；換模型要重建資料庫） |
 | `McpServer__Dll` | 自動推算 | MCP Server 的 dll 路徑（compose 內為 `/app/mcp/LlmRag.McpServer.dll`） |
 | `McpServer__DocumentsApiUrl` | `http://localhost:8080` | MCP 要呼叫的文件 API 位址 |
+| `LLM_PROVIDER`、`LLM_URL`、`LLM_MODEL`、`LLM_API_KEY`、`LLM_OMIT_TEMPERATURE` | `ollama`，其餘空 | 更換聊天模型，見上一節（`Llm__Provider` 等效果相同） |
 | `DOCUMENTS_API_KEY` | 自動產生 | 呼叫 `/api` 要帶的 `X-Api-Key`；要從外部程式呼叫時才需要設定（`McpServer__DocumentsApiKey` 效果相同且優先） |
 | `AllowedHosts` | `localhost;127.0.0.1;[::1]` | 允許的 `Host` 名稱，以分號分隔；用其他網域名稱開啟時要加進來 |
 | `WEATHER_API_URL` / `GEOCODING_API_URL` | Open-Meteo | 天氣與地理編碼 API |

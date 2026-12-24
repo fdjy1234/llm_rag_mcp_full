@@ -33,7 +33,7 @@ builder.Services.AddDbContextFactory<AppDbContext>((sp, options) =>
         ?? throw new InvalidOperationException("缺少連線字串 ConnectionStrings:Default")));
 
 builder.Services.AddAccounts();
-builder.Services.AddOllama();
+builder.Services.AddModels();
 builder.Services.AddScoped<DocumentService>();
 builder.Services.AddScoped<SearchService>();
 builder.Services.AddScoped<ClauseService>();
@@ -47,6 +47,10 @@ builder.Services.AddScoped<ChatService>();
 builder.Services.AddSingleton<SystemStatusService>();
 
 var app = builder.Build();
+
+var llm = app.Services.GetRequiredService<LlmSettings>();   // 設定錯誤時在這裡就停止，不等到有人提問
+app.Logger.LogInformation("聊天模型：{Llm}", llm);
+if (llm.IsPlaintext) app.Logger.LogWarning("Llm:Url 使用 http，案件內容與金鑰會以明文經過網路；請改用 https。");
 
 await DatabaseInitializer.InitializeAsync(app.Services.CreateScope().ServiceProvider, app.Logger);
 

@@ -216,7 +216,7 @@ public class ChatServiceTests(PostgresFixture pg)
 
         var error = Assert.IsType<ErrorEvent>(events[^1]);
         Assert.Contains("ollama down", error.Message);
-        Assert.Contains("Ollama", error.Message);
+        Assert.Contains("連不到聊天模型", error.Message);
         Assert.DoesNotContain(events, e => e is DoneEvent);
         var messages = await rig.Store.LoadAsync(rig.ConversationId);
         Assert.Equal(["user"], messages.Select(m => m.Role));

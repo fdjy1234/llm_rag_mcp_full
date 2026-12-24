@@ -41,7 +41,7 @@ public class AdviceService(IDbContextFactory<AppDbContext> dbFactory, ICaseSourc
         {
             Actor = actor.Name, ActorLogin = actor.Login, ActorVerified = actor.Verified, CaseNo = file.CaseNo, CaseKind = file.Kind.ToString(), Line = file.Line, BaseDate = file.BaseDate,
             CaseJson = JsonSerializer.Serialize(file, Json), Notes = notes, DocumentIds = versions.Select(v => v.Id).ToArray(),
-            ModelProvider = metadata?.ProviderName ?? "", ModelName = metadata?.DefaultModelId ?? "未知",
+            ModelProvider = Provider(metadata), ModelName = metadata?.DefaultModelId ?? "未知",
             PromptVersion = AdvicePrompt.Version,
         };
         var output = new StringBuilder();
@@ -73,6 +73,10 @@ public class AdviceService(IDbContextFactory<AppDbContext> dbFactory, ICaseSourc
         await SaveAsync(record);
         return record;
     }
+
+    /// <summary>同一種介面可能接到不同的服務，所以連主機一起記。</summary>
+    private static string Provider(ChatClientMetadata? metadata) =>
+        metadata?.ProviderUri is { } uri ? $"{metadata.ProviderName}（{uri.Host}）" : metadata?.ProviderName ?? "";
 
     private static void Fail(AdviceRecord record, string error) =>
         (record.Status, record.Error, record.Conclusion, record.ResultJson) = (AdviceStatus.Failed, error, "", null);
