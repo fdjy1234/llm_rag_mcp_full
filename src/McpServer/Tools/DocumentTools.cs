@@ -9,7 +9,7 @@ public record DocumentSummary(Guid Id, string FileName, string Status, int Chunk
 
 public record DocumentDetail(Guid Id, string FileName, string Status, int ChunkCount, string? Error, string Content);
 
-public record SearchHit(Guid DocumentId, string FileName, int ChunkIndex, string Text, double Score);
+public record SearchHit(Guid DocumentId, string FileName, int ChunkIndex, string Text, double Score, int? Page = null);
 
 /// <summary>
 /// 文件庫工具。資料不在這個行程裡：每個工具都是透過「遠端 API 後端」去呼叫 Web 應用的 /api/documents。
@@ -67,6 +67,6 @@ public class DocumentTools(IHttpClientFactory httpClientFactory)
         if (result.Value!.Count == 0) return "沒有找到相關內容。";
 
         return string.Join("\n\n", result.Value.Select(h =>
-            $"[來源: {h.FileName}｜第 {h.ChunkIndex + 1} 段｜分數 {h.Score:F3}]\n{h.Text}"));
+            $"[來源: {h.FileName}｜{(h.Page is { } page ? $"第 {page} 頁" : $"第 {h.ChunkIndex + 1} 段")}｜分數 {h.Score:F3}]\n{h.Text}"));
     }
 }

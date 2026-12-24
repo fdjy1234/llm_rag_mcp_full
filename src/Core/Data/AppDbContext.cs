@@ -22,6 +22,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(d => d.Status).HasConversion<string>().HasMaxLength(16);
             e.Property(d => d.FileName).HasMaxLength(260);
             e.Property(d => d.ContentHash).HasMaxLength(64);
+            e.Property(d => d.PendingHash).HasMaxLength(64);
         });
 
         b.Entity<DocumentChunk>(e =>

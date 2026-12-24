@@ -130,4 +130,21 @@ public class MarkdownChunkerTests
     {
         Assert.Equal(["文件 › 小節\n內容"], MarkdownChunker.Split("# 文件\r\n## 小節\r\n內容\r\n", "x.md"));
     }
+
+    [Fact]
+    public void SplitPages_RecordsPageWhereEachChunkStarts()
+    {
+        var chunks = MarkdownChunker.SplitPages("# 合約\n## 第一條\n甲\n\f\n乙\n## 第二條\n丙\n\f\n\f\n丁", "c.pdf");
+
+        Assert.Equal([("合約 › 第一條\n甲", 1), ("合約 › 第一條\n乙", 2), ("合約 › 第二條\n丙", 2), ("合約 › 第二條\n丁", 4)],
+            chunks.Select(c => (c.Text, c.Page!.Value)));
+    }
+
+    [Fact]
+    public void SplitPages_WithoutPageBreaks_HasNoPage() =>
+        Assert.Null(Assert.Single(MarkdownChunker.SplitPages("內容", "a.docx")).Page);
+
+    [Fact]
+    public void SplitPages_SinglePagePdf_IsPageOne() =>
+        Assert.Equal(1, Assert.Single(MarkdownChunker.SplitPages("內容", "a.pdf")).Page);
 }

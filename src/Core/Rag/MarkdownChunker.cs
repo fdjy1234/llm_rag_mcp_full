@@ -26,7 +26,11 @@ public static partial class MarkdownChunker
     [GeneratedRegex(@"^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$")]
     private static partial Regex ThematicBreakRegex();
 
-    public static IReadOnlyList<string> Split(string text, string fileName, int maxChars = DefaultMaxChars)
+    public static IReadOnlyList<string> Split(string text, string fileName, int maxChars = DefaultMaxChars) =>
+        SplitPages(text, fileName, maxChars).Select(c => c.Text).ToList();
+
+    /// <summary>同 Split，並記下每一段從第幾頁開始。只有 .pdf 有頁碼：DocumentConverter 用單獨一行的 \f 隔開每一頁。</summary>
+    public static IReadOnlyList<TextChunk> SplitPages(string text, string fileName, int maxChars = DefaultMaxChars)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(maxChars, 200);
 
@@ -34,7 +38,8 @@ public static partial class MarkdownChunker
         var start = SkipFrontMatter(lines, out var frontMatterTitle);
         var title = frontMatterTitle ?? FirstH1(lines, start) ?? Path.GetFileNameWithoutExtension(fileName);
 
-        var chunks = new List<string>();
+        var chunks = new List<TextChunk>();
+        int? page = fileName.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ? 1 : null;
         var headings = new string?[7];               // headings[1..6]：目前所在的各層標題
         var body = new List<string>();
         var inFence = false;
@@ -44,13 +49,19 @@ public static partial class MarkdownChunker
             var path = string.Join(PathSeparator,
                 new[] { title }.Concat(headings.Skip(1).Where(h => h is not null && h != title))!);
             foreach (var part in Pack(body, maxChars))
-                chunks.Add(path + "\n" + part);
+                chunks.Add(new TextChunk(path + "\n" + part, page));
             body.Clear();
         }
 
         for (var i = start; i < lines.Length; i++)
         {
             var line = lines[i];
+            if (page is not null && line == "\f")
+            {
+                Flush();   // 換頁就分段，頁碼才準確；標題位置會延續到下一頁
+                page++;
+                continue;
+            }
             var trimmed = line.TrimStart();
             if (trimmed.StartsWith("```") || trimmed.StartsWith("~~~"))
             {

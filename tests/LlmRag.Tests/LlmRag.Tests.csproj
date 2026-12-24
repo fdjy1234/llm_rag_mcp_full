@@ -22,6 +22,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Content Include="Fixtures\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Core\LlmRag.Core.csproj" />
     <ProjectReference Include="..\..\src\Web\LlmRag.Web.csproj" />
     <ProjectReference Include="..\..\src\McpServer\LlmRag.McpServer.csproj" />

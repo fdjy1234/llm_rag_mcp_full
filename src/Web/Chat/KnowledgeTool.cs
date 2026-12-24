@@ -32,9 +32,9 @@ public static class KnowledgeTool
 
                 var sb = new StringBuilder();
                 foreach (var hit in hits)
-                    sb.AppendLine($"[來源: {hit.FileName}｜第 {hit.ChunkIndex + 1} 段]\n{hit.Text}\n");
+                    sb.AppendLine($"[來源: {hit.FileName}｜{hit.Location()}]\n{hit.Text}\n");
                 return sb.ToString();
             },
             name: Name,
-            description: "在使用者上傳的知識庫文件中做語意＋關鍵字搜尋，回傳最相關的段落與來源檔名。");
+            description: "在使用者上傳的知識庫文件中做語意＋關鍵字搜尋，回傳最相關的段落與來源（檔名與頁碼）。");
 }

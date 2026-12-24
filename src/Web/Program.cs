@@ -28,6 +28,8 @@ builder.Services.AddDbContextFactory<AppDbContext>((sp, options) =>
 builder.Services.AddOllama();
 builder.Services.AddScoped<DocumentService>();
 builder.Services.AddScoped<SearchService>();
+builder.Services.AddSingleton<ImportQueue>();
+builder.Services.AddHostedService<ImportWorker>();
 builder.Services.AddSingleton<ConversationStore>();
 builder.Services.AddSingleton<IMcpToolProvider, McpToolProvider>();   // 整個應用共用一個 MCP Server 子行程
 builder.Services.AddScoped<ChatService>();

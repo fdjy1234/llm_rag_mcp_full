@@ -13,9 +13,9 @@
         {
             <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined">找不到這份文件，可能已被刪除。</MudAlert>
         }
-        else if (_doc.FileName.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+        else if (!_doc.FileName.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
         {
-            <div class="doc-view"><MarkdownView Text="@_doc.Content" /></div>
+            <div class="doc-view"><MarkdownView Text="@MarkPages(_doc)" /></div>
         }
         else
         {
@@ -38,6 +38,13 @@
     {
         _doc = await Docs.GetAsync(DocumentId);
         _loading = false;
+    }
+
+    /// <summary>PDF 的換頁字元改成看得見的頁碼，方便對照引用來源。</summary>
+    private static string MarkPages(Document doc)
+    {
+        if (!doc.FileName.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)) return doc.Content;
+        return string.Join("\n\n", doc.Content.Split('\f').Select((page, i) => $"*— 第 {i + 1} 頁 —*\n\n{page.Trim()}"));
     }
 
     private void Close() => MudDialog.Close();
