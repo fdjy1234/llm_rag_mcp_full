@@ -41,14 +41,25 @@
             <MudIconButton Icon="@(_dark ? Icons.Material.Outlined.LightMode : Icons.Material.Outlined.DarkMode)"
                            Color="Color.Inherit" OnClick="ToggleDarkAsync" aria-label="@(_dark ? "切換為淺色模式" : "切換為深色模式")" />
         </MudTooltip>
+        <AuthorizeView>
+            <MudMenu Icon="@Icons.Material.Outlined.AccountCircle" Color="Color.Inherit" AriaLabel="@($"帳號：{context.User.Identity?.Name}")">
+                <div class="account-menu">
+                    <strong>@context.User.Identity?.Name</strong>
+                    <a href="account/password" data-enhance-nav="false">更換密碼</a>
+                    <form method="post" action="logout"><AntiforgeryToken /><button type="submit" class="linklike">登出</button></form>
+                </div>
+            </MudMenu>
+        </AuthorizeView>
     </MudAppBar>
 
     <MudMainContent>
         <nav class="main-nav" aria-label="主選單">
             <NavLink href="" Match="NavLinkMatch.All">知識助理</NavLink>
-            <NavLink href="cases">案件建議</NavLink>
+            <AuthorizeView Roles="@RoleSets.Cases"><NavLink href="cases">案件建議</NavLink></AuthorizeView>
             <NavLink href="clauses">條款</NavLink>
-            <NavLink href="audit">查核紀錄</NavLink>
+            <AuthorizeView Roles="@RoleSets.Audit"><NavLink href="audit">查核紀錄</NavLink></AuthorizeView>
+            <AuthorizeView Roles="@RoleSets.Events"><NavLink href="events">系統事件</NavLink></AuthorizeView>
+            <AuthorizeView Roles="@RoleSets.Admin"><NavLink href="accounts">帳號</NavLink></AuthorizeView>
         </nav>
         <CascadingValue Value="_status">
             @Body

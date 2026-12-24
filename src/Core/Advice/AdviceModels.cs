@@ -20,7 +20,7 @@ public record AdviceSource(int Number, Guid DocumentId, string FileName, DateOnl
 /// <summary>查核紀錄的查詢條件。日期為台灣日期，含起訖當天；人員包含產生建議與做決定的人。</summary>
 public record AdviceFilter(string? CaseNo = null, string? Actor = null, DateOnly? From = null, DateOnly? To = null);
 
-public static class AdviceLabels
+public static class Labels
 {
     public static string Label(this CaseKind kind) => kind == CaseKind.Claim ? "理賠" : "核保";
     public static string Label(this ClauseKind kind) => kind == ClauseKind.PolicyTerms ? "保單條款" : "核保準則";
@@ -30,4 +30,14 @@ public static class AdviceLabels
         AdviceDecisionKind.Modified => "修改後採納",
         _ => "不採納",
     };
+
+    /// <summary>角色的名稱；多個角色以頓號分隔。</summary>
+    public static string Label(this UserRoles roles) => string.Join("、", Enum.GetValues<UserRoles>().Where(r => r != UserRoles.None && roles.HasFlag(r)).Select(r => r switch
+    {
+        UserRoles.Handler => "承辦",
+        UserRoles.Supervisor => "主管",
+        UserRoles.Auditor => "稽核",
+        UserRoles.ClauseManager => "條款管理",
+        _ => "系統管理",
+    }));
 }

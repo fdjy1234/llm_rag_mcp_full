@@ -1,0 +1,46 @@
+@page "/accounts"
+@attribute [Authorize(Roles = RoleSets.Admin)]
+@inject UserService Users
+@inject IDialogService Dialogs
+
+<PageTitle>帳號</PageTitle>
+
+<div class="workspace workspace-single">
+    <section class="panel is-active" aria-label="帳號">
+        <div class="panel-header">
+            <h1 class="page-title">帳號</h1>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" OnClick="() => OpenAsync(null)">新增帳號</MudButton>
+        </div>
+        <div class="panel-body">
+            <ul class="case-list">
+                @foreach (var u in _users)
+                {
+                    <li @key="u.Id">
+                        <button type="button" class="case-item" @onclick="() => OpenAsync(u)">
+                            <span class="case-title">@u.DisplayName <span class="muted">@u.Login</span></span>
+                            <span class="muted">@u.Roles.Label()@State(u)</span>
+                        </button>
+                    </li>
+                }
+            </ul>
+        </div>
+    </section>
+</div>
+
+@code {
+    private IReadOnlyList<AppUser> _users = [];
+
+    protected override async Task OnInitializedAsync() => _users = await Users.ListAsync();
+
+    private static string State(AppUser u) => u.Disabled ? " · 已停用" : u.LockedUntil > DateTime.UtcNow ? " · 暫時鎖定（重設密碼可解除）"
+        : u.MustChangePassword ? " · 尚未更換暫時密碼" : "";
+
+    private async Task OpenAsync(AppUser? user)
+    {
+        var dialog = await Dialogs.ShowAsync<AccountDialog>(user is null ? "新增帳號" : $"編輯 {user.Login}",
+            new DialogParameters<AccountDialog> { { x => x.User, user } },
+            new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, BackdropClick = false });
+        await dialog.Result;
+        _users = await Users.ListAsync();
+    }
+}

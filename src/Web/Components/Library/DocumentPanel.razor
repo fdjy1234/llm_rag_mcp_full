@@ -1,5 +1,6 @@
 @implements IDisposable
 @inject DocumentService Docs
+@inject CurrentUser Me
 @inject LlmRag.Web.Infrastructure.ImportQueue Queue
 @inject ISnackbar Snackbar
 @inject IDialogService Dialogs
@@ -15,6 +16,7 @@
 </div>
 
 <div class="panel-body">
+    <AuthorizeView Roles="@RoleSets.Clauses" Context="_">
     <div class="upload-wrap" @ondragenter="@(() => _dragging = true)" @ondragleave="@(() => _dragging = false)" @ondrop="@(() => _dragging = false)">
         <MudFileUpload T="IReadOnlyList<IBrowserFile>" @ref="_upload" OnFilesChanged="OnFilesChangedAsync"
                        Accept="@string.Join(',', DocumentConverter.Extensions)" MaximumFileCount="20" Hidden="false"
@@ -28,6 +30,7 @@
             </CustomContent>
         </MudFileUpload>
     </div>
+    </AuthorizeView>
 
     @foreach (var name in _uploading)
     {
@@ -92,7 +95,7 @@
                                 break;
                         }
                         <div class="doc-actions">
-                            @if (!doc.IsProcessing)
+                            @if (_canEdit && !doc.IsProcessing)
                             {
                                 <MudTooltip Text="重新索引">
                                     <MudIconButton Icon="@Icons.Material.Outlined.Replay" Size="Size.Small" OnClick="() => ReindexAsync(doc)" aria-label="@($"重新索引 {doc.FileName}")" />
@@ -101,9 +104,12 @@
                             <MudTooltip Text="檢視內容">
                                 <MudIconButton Icon="@Icons.Material.Outlined.Visibility" Size="Size.Small" OnClick="() => ViewAsync(doc)" aria-label="@($"檢視 {doc.FileName}")" />
                             </MudTooltip>
-                            <MudTooltip Text="刪除文件">
+                            @if (_canEdit)
+                            {
+                                <MudTooltip Text="刪除文件">
                                 <MudIconButton Icon="@Icons.Material.Outlined.DeleteOutline" Size="Size.Small" OnClick="() => DeleteAsync(doc)" aria-label="@($"刪除 {doc.FileName}")" />
                             </MudTooltip>
+                            }
                         </div>
                     </div>
                 </li>
@@ -122,6 +128,9 @@
     private bool _loading = true;
     private bool _dragging;
     private Timer? _timer;
+    private bool _canEdit;
+
+    [CascadingParameter] private Task<AuthenticationState> Auth { get; set; } = default!;
 
     private string Summary => _docs.Count == 0
         ? "還沒有文件"
@@ -129,6 +138,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        _canEdit = (await Auth).User.IsInRole(RoleSets.Clauses);
         await LoadAsync();
         // 文件在背景處理（也可能來自另一個分頁或 API），有「處理中」的就定時更新
         _timer = new Timer(_ => InvokeAsync(PollAsync), null, TimeSpan.FromSeconds(PollSeconds), TimeSpan.FromSeconds(PollSeconds));
@@ -175,6 +185,7 @@
         StateHasChanged();
         try
         {
+            await Me.RequireAsync(UserRoles.ClauseManager);
             await using var stream = file.OpenReadStream(maxAllowedSize: DocumentConverter.MaxBytes + 1);
             using var buffer = new MemoryStream();
             await stream.CopyToAsync(buffer);
@@ -206,6 +217,7 @@
 
     private async Task ReindexAsync(Document doc)
     {
+        if (!await CanEditAsync()) return;
         if (await Docs.QueueReindexAsync(doc.Id)) Enqueue(doc.Id);
         await LoadAsync();
     }
@@ -223,11 +235,25 @@
             "刪除文件",
             $"確定要刪除「{doc.FileName}」嗎？它的 {doc.ChunkCount} 個段落也會一併刪除，無法復原。",
             yesText: "刪除", cancelText: "取消");
-        if (confirmed != true) return;
+        if (confirmed != true || !await CanEditAsync()) return;
 
         await Docs.DeleteAsync(doc.Id);
         Snackbar.Add($"已刪除「{doc.FileName}」", Severity.Normal);
         await LoadAsync();
+    }
+
+    private async Task<bool> CanEditAsync()
+    {
+        try
+        {
+            await Me.RequireAsync(UserRoles.ClauseManager);
+            return true;
+        }
+        catch (AccountException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Warning);
+            return false;
+        }
     }
 
     public void Dispose() => _timer?.Dispose();

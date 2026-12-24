@@ -52,6 +52,8 @@ public class Conversation
 {
     public Guid Id { get; set; } = Guid.CreateVersion7();
     public string Title { get; set; } = "新對話";
+    /// <summary>擁有者（AppUser.Id）；只有本人看得到。有登入功能之前的對話，在建立第一個帳號時歸給它。</summary>
+    public Guid? OwnerId { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public List<StoredMessage> Messages { get; set; } = [];
 }
@@ -99,7 +101,9 @@ public class AdviceRecord
     public Guid Id { get; set; } = Guid.CreateVersion7();
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public string Actor { get; set; } = "";
-    /// <summary>人員身分是否經過登入驗證。目前沒有登入功能，一律為 false。</summary>
+    /// <summary>登入帳號。有登入功能之前的紀錄是空的，姓名由人員自行填寫。</summary>
+    public string ActorLogin { get; set; } = "";
+    /// <summary>人員身分是否經過登入驗證。</summary>
     public bool ActorVerified { get; set; }
     public string CaseNo { get; set; } = "";
     public string CaseKind { get; set; } = "";
@@ -137,6 +141,47 @@ public class AdviceDecision
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public string Actor { get; set; } = "";
     public bool ActorVerified { get; set; }
+    public string ActorLogin { get; set; } = "";
     public AdviceDecisionKind Kind { get; set; }
     public string Reason { get; set; } = "";
+}
+
+[Flags]
+public enum UserRoles { None = 0, Handler = 1, Supervisor = 2, Auditor = 4, ClauseManager = 8, Admin = 16 }
+
+/// <summary>登入帳號。只停用、不刪除，查核紀錄才對得回去。</summary>
+public class AppUser
+{
+    public Guid Id { get; set; } = Guid.CreateVersion7();
+    /// <summary>登入帳號，一律小寫。</summary>
+    public string Login { get; set; } = "";
+    public string DisplayName { get; set; } = "";
+    public string PasswordHash { get; set; } = "";
+    public UserRoles Roles { get; set; }
+    public bool Disabled { get; set; }
+    public bool MustChangePassword { get; set; }
+    /// <summary>換密碼或停用時更新，讓已經發出的 cookie 失效。</summary>
+    public Guid SecurityStamp { get; set; } = Guid.NewGuid();
+    public int FailedLogins { get; set; }
+    public DateTime? LockedUntil { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>帳號、登入與條款異動的紀錄。和查核紀錄一樣只能新增。</summary>
+public class SystemEvent
+{
+    public Guid Id { get; set; } = Guid.CreateVersion7();
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public string ActorLogin { get; set; } = "";
+    public string ActorName { get; set; } = "";
+    public string Action { get; set; } = "";
+    public string Target { get; set; } = "";
+    public string Detail { get; set; } = "";
+}
+
+/// <summary>保護登入 cookie 的金鑰。存在資料庫，重建容器後不必重新登入。</summary>
+public class ProtectionKey
+{
+    public int Id { get; set; }
+    public string Xml { get; set; } = "";
 }

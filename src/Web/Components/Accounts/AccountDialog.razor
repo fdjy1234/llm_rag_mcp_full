@@ -1,0 +1,83 @@
+@inject UserService Users
+@inject CurrentUser Me
+
+<MudDialog>
+    <DialogContent>
+        @if (_password is not null)
+        {
+            <p>帳號 <strong>@_login</strong> 的暫時密碼：</p>
+            <p><code class="temp-password">@_password</code></p>
+            <p class="muted">只會顯示這一次。請用安全的方式交給本人，第一次登入時必須更換。</p>
+        }
+        else
+        {
+            <div class="form-stack">
+                <MudTextField @bind-Value="_login" Label="帳號" Variant="Variant.Outlined" MaxLength="50" ReadOnly="@(User is not null)" HelperText="@(User is null ? "英文、數字或 . _ - @，建立後不能改" : null)" />
+                <MudTextField @bind-Value="_name" Label="姓名" Variant="Variant.Outlined" MaxLength="50" HelperText="會記在查核紀錄" />
+                <fieldset class="roles">
+                    <legend>角色</legend>
+                    @foreach (var (role, hint) in Roles)
+                    {
+                        <MudCheckBox T="bool" Value="_roles.HasFlag(role)" ValueChanged="on => _roles = on ? _roles | role : _roles & ~role" Color="Color.Primary" Dense="true">
+                            @role.Label() <span class="muted">@hint</span>
+                        </MudCheckBox>
+                    }
+                </fieldset>
+                @if (User is not null) { <MudSwitch T="bool" Value="!_disabled" ValueChanged="on => _disabled = !on" Color="Color.Primary">可以登入</MudSwitch> }
+                @if (_error is not null) { <div class="doc-error" role="alert">@_error</div> }
+            </div>
+        }
+    </DialogContent>
+    <DialogActions>
+        @if (_password is not null) { <MudButton Color="Color.Primary" OnClick="() => Dialog.Close(true)">我已記下密碼</MudButton> }
+        else
+        {
+            @if (User is not null) { <MudButton OnClick="() => RunAsync(async admin => _password = await Users.ResetPasswordAsync(User.Id, admin))" Disabled="_saving">重設密碼</MudButton> }
+            <MudButton OnClick="() => Dialog.Cancel()">取消</MudButton>
+            <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveAsync" Disabled="_saving">@(User is null ? "建立帳號" : "儲存變更")</MudButton>
+        }
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private static readonly (UserRoles Role, string Hint)[] Roles =
+    [
+        (UserRoles.Handler, "產生建議、記錄決定"),
+        (UserRoles.Supervisor, "同承辦，並可查詢所有查核紀錄"),
+        (UserRoles.Auditor, "查詢與匯出查核紀錄、系統事件"),
+        (UserRoles.ClauseManager, "管理條款版本與知識庫文件"),
+        (UserRoles.Admin, "管理帳號"),
+    ];
+
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
+    [Parameter] public AppUser? User { get; set; }
+
+    private string _login = "", _name = "";
+    private UserRoles _roles = UserRoles.Handler;
+    private bool _disabled, _saving;
+    private string? _error, _password;
+
+    protected override void OnInitialized()
+    {
+        if (User is not null) (_login, _name, _roles, _disabled) = (User.Login, User.DisplayName, User.Roles, User.Disabled);
+    }
+
+    private Task SaveAsync() => RunAsync(async admin =>
+    {
+        if (User is null) _password = await Users.CreateAsync(_login, _name, _roles, admin);
+        else
+        {
+            await Users.UpdateAsync(User.Id, _name, _roles, _disabled, admin);
+            Dialog.Close(true);
+        }
+    });
+
+    private async Task RunAsync(Func<Actor, Task> action)
+    {
+        (_saving, _error) = (true, null);
+        try { await action(await Me.RequireActorAsync(UserRoles.Admin)); }
+        catch (AccountException ex) { _error = ex.Message; }
+        catch (Exception ex) { _error = $"沒有儲存：{ex.Message}"; }
+        finally { _saving = false; }
+    }
+}

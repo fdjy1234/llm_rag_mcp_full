@@ -436,3 +436,20 @@ h1:focus { outline: none; }   /* 換頁時由程式移到標題的焦點，不�
     .back-link { display: inline-block; padding: 8px 0; }
     .main-nav { padding: 0 4px; }
 }
+
+/* ===== 登入與帳號 ===== */
+.account-page { min-height: 100dvh; display: grid; place-items: center; padding: 16px; box-sizing: border-box; }
+.account-card { width: 100%; max-width: 400px; box-sizing: border-box; padding: 28px 24px; background: var(--mud-palette-surface); border: 1px solid var(--mud-palette-lines-default); border-radius: 14px; }
+.account-card h1 { margin: 0 0 8px; font-size: 1.35rem; }
+.account-form { display: grid; gap: 16px; margin-top: 16px; }
+.account-form label { display: grid; gap: 4px; font-size: 0.875rem; }
+.account-form input { font: inherit; font-size: 1rem; padding: 10px 12px; color: inherit; background: transparent; border: 1px solid var(--mud-palette-text-secondary); border-radius: 8px; }
+.account-submit { font: inherit; font-weight: 600; padding: 11px; border: 0; border-radius: 8px; cursor: pointer; color: var(--mud-palette-primary-text); background: var(--mud-palette-primary); }
+.account-error { padding: 10px 12px; border: 1px solid var(--mud-palette-error); border-radius: 8px; color: var(--mud-palette-error); }
+.roles { display: grid; margin: 0; padding: 8px 12px; border: 1px solid var(--mud-palette-lines-default); border-radius: 8px; }
+.roles .muted { font-size: 0.8125rem; }
+.temp-password { font-size: 1.25rem; user-select: all; }
+.event { display: grid; gap: 2px; padding: 10px 12px; font-size: 0.875rem; border-bottom: 1px solid var(--mud-palette-lines-default); }
+.event .muted { overflow-wrap: anywhere; }
+.account-menu { display: grid; gap: 12px; padding: 8px 16px; min-width: 160px; }
+.account-menu a { color: inherit; }

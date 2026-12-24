@@ -1,6 +1,7 @@
 @implements IAsyncDisposable
 @inject ChatService ChatSvc
 @inject ConversationStore Store
+@inject CurrentUser Me
 @inject IJSRuntime JS
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
@@ -118,6 +119,7 @@ else if (Status is { MissingModels.Count: > 0 })
     private CancellationTokenSource? _cts;
 
     private IReadOnlyList<Conversation> _conversations = [];
+    private Guid _userId;
     private Guid? _currentId;
     private readonly List<ChatMessageVm> _messages = [];
     private bool _busy;
@@ -125,7 +127,11 @@ else if (Status is { MissingModels.Count: > 0 })
 
     private string CurrentTitle => _conversations.FirstOrDefault(c => c.Id == _currentId)?.Title ?? "新對話";
 
-    protected override async Task OnInitializedAsync() => _conversations = await Store.ListAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        _userId = (await Me.RequireAsync()).Id;
+        _conversations = await Store.ListAsync(_userId);
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -175,7 +181,7 @@ else if (Status is { MissingModels.Count: > 0 })
         if (result is { Canceled: false, Data: string title } && !string.IsNullOrWhiteSpace(title))
         {
             await Store.RenameAsync(id, title);
-            _conversations = await Store.ListAsync();
+            _conversations = await Store.ListAsync(_userId);
         }
     }
 
@@ -189,7 +195,7 @@ else if (Status is { MissingModels.Count: > 0 })
 
         await Store.DeleteAsync(id);
         NewConversation();
-        _conversations = await Store.ListAsync();
+        _conversations = await Store.ListAsync(_userId);
     }
 
     private async Task SendAsync(string? text)
@@ -202,7 +208,8 @@ else if (Status is { MissingModels.Count: > 0 })
         var reply = new ChatMessageVm { Role = "assistant", Streaming = true };
         try
         {
-            _currentId ??= await Store.CreateAsync();
+            await Me.RequireAsync();   // 頁面開著時帳號可能已停用
+            _currentId ??= await Store.CreateAsync(_userId);
             _messages.Add(new ChatMessageVm { Role = "user", Text = text });
             _messages.Add(reply);
             _followStream = true;
@@ -237,7 +244,7 @@ else if (Status is { MissingModels.Count: > 0 })
             _busy = false;
             _cts?.Dispose();
             _cts = null;
-            _conversations = await Store.ListAsync();   // 第一則訊息會自動產生標題
+            _conversations = await Store.ListAsync(_userId);   // 第一則訊息會自動產生標題
             await FlushAsync();
         }
     }

@@ -1,0 +1,19 @@
+@* 登入前後的表單是一般的 HTML 表單：要由伺服器回應設定 cookie，不能走互動式連線 *@
+<h1>@Title</h1>
+@if (Hint is not null) { <p class="muted">@Hint</p> }
+<form method="post" @formname="@FormName" @onsubmit="OnSubmit" class="account-form">
+    <AntiforgeryToken />
+    @if (Error is not null) { <div class="account-error" role="alert">@Error</div> }
+    @ChildContent
+    <button type="submit" class="account-submit">@SubmitText</button>
+</form>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter, EditorRequired] public string FormName { get; set; } = "";
+    [Parameter, EditorRequired] public string SubmitText { get; set; } = "";
+    [Parameter] public string? Hint { get; set; }
+    [Parameter] public string? Error { get; set; }
+    [Parameter] public EventCallback OnSubmit { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

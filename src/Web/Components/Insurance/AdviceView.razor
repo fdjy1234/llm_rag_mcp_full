@@ -51,7 +51,7 @@
         </details>
     }
     <p class="muted advice-meta">
-        @TaiwanTime.FromUtc(Record.CreatedAt).ToString("yyyy-MM-dd HH:mm") · @Record.Actor@(Record.ActorVerified ? "" : "（未驗證）")
+        @TaiwanTime.FromUtc(Record.CreatedAt).ToString("yyyy-MM-dd HH:mm") · @Record.Actor（@(Record.ActorVerified ? Record.ActorLogin : "未驗證")）
         · 模型 @Record.ModelName · 提示詞 @Record.PromptVersion · 耗時 @((Record.DurationMs / 1000.0).ToString("0.0")) 秒
     </p>
 
@@ -63,7 +63,7 @@
             {
                 <li>
                     <strong>@d.Kind.Label()</strong>@(i == 0 && Record.Decisions.Count > 1 ? "（最新）" : "")：@d.Reason
-                    <div class="muted">@TaiwanTime.FromUtc(d.CreatedAt).ToString("yyyy-MM-dd HH:mm") · @d.Actor@(d.ActorVerified ? "" : "（未驗證）")</div>
+                    <div class="muted">@TaiwanTime.FromUtc(d.CreatedAt).ToString("yyyy-MM-dd HH:mm") · @d.Actor（@(d.ActorVerified ? d.ActorLogin : "未驗證")）</div>
                 </li>
             }
         </ul>

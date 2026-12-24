@@ -16,7 +16,7 @@ public class ClauseService(IDbContextFactory<AppDbContext> dbFactory, DocumentSe
     /// 同一生效日已有版本時拒絕；只有上次處理失敗的版本可以重新上傳。
     /// </summary>
     public async Task<QueuedImport> QueueVersionAsync(
-        string line, string name, ClauseKind kind, DateOnly effectiveFrom, string fileName, byte[] bytes, CancellationToken ct = default)
+        string line, string name, ClauseKind kind, DateOnly effectiveFrom, string fileName, byte[] bytes, Actor actor, CancellationToken ct = default)
     {
         (line, name) = (line.Trim(), name.Trim());
         if (line.Length == 0 || name.Length == 0) throw new ImportException("請填寫險種與條款名稱。");
@@ -51,6 +51,7 @@ public class ClauseService(IDbContextFactory<AppDbContext> dbFactory, DocumentSe
         if (file is null) db.ClauseFiles.Add(file = new ClauseFile { DocumentId = version.Id });
         (file.FileName, file.Bytes) = (uploaded, bytes);
 
+        db.SystemEvents.Add(actor.Event("新增條款版本", documentName, $"原始檔 {uploaded}，內容雜湊 {version.PendingHash}"));
         try
         {
             await db.SaveChangesAsync(ct);
@@ -63,14 +64,19 @@ public class ClauseService(IDbContextFactory<AppDbContext> dbFactory, DocumentSe
     }
 
     /// <summary>載入搭配模擬案件的虛構條款；已經有的版本會略過。</summary>
-    public async Task<IReadOnlyList<Guid>> QueueSamplesAsync()
+    public async Task<IReadOnlyList<Guid>> QueueSamplesAsync(Actor actor)
     {
         var existing = (await ListAsync()).SelectMany(c => c.Versions, (c, v) => (c.Line, c.Name, v.EffectiveFrom)).ToHashSet();
         var queued = new List<Guid>();
         foreach (var s in SampleClause.All.Where(s => !existing.Contains((s.Line, s.Name, s.EffectiveFrom))))
-            queued.Add((await QueueVersionAsync(s.Line, s.Name, s.Kind, s.EffectiveFrom, s.File, s.ReadBytes())).DocumentId);
+            queued.Add((await QueueVersionAsync(s.Line, s.Name, s.Kind, s.EffectiveFrom, s.File, s.ReadBytes(), actor)).DocumentId);
         return queued;
     }
+
+    /// <summary>刪除一個版本。曾用於建議的不能刪除，會丟出 DocumentInUseException。</summary>
+    public async Task<bool> DeleteVersionAsync(Guid documentId, Actor actor) =>
+        await documents.GetAsync(documentId) is { ClauseId: not null } version
+        && await documents.DeleteAsync(documentId, actor.Event("刪除條款版本", version.FileName, $"內容雜湊 {version.ContentHash}"));
 
     /// <summary>所有條款與版本（新到舊），不含內文。</summary>
     public async Task<IReadOnlyList<Clause>> ListAsync()

@@ -10,8 +10,8 @@ public static class AdviceCsv
 {
     private static readonly string[] Header =
     [
-        "紀錄編號", "產生時間", "案件編號", "類型", "險種", "基準日", "產生人員", "產生人員已驗證", "狀態", "結論", "摘要", "錯誤",
-        "條款版本", "模型供應商", "模型", "提示詞版本", "決定", "決定原因", "決定人員", "決定人員已驗證", "決定時間",
+        "紀錄編號", "產生時間", "案件編號", "類型", "險種", "基準日", "產生人員", "產生人員帳號", "狀態", "結論", "摘要", "錯誤",
+        "條款版本", "模型供應商", "模型", "提示詞版本", "決定", "決定原因", "決定人員", "決定人員帳號", "決定時間",
     ];
 
     public static string Write(IEnumerable<AdviceRecord> records)
@@ -25,18 +25,18 @@ public static class AdviceCsv
             string[] advice =
             [
                 r.Id.ToString(), Time(r.CreatedAt), r.CaseNo, Enum.Parse<CaseKind>(r.CaseKind).Label(), r.Line, r.BaseDate.ToString("yyyy-MM-dd"),
-                r.Actor, YesNo(r.ActorVerified), r.Status == AdviceStatus.Completed ? "完成" : "失敗", r.Conclusion, result?.Summary ?? "", r.Error ?? "",
+                r.Actor, Login(r.ActorLogin), r.Status == AdviceStatus.Completed ? "完成" : "失敗", r.Conclusion, result?.Summary ?? "", r.Error ?? "",
                 string.Join("；", clauses), r.ModelProvider, r.ModelName, r.PromptVersion,
             ];
             if (r.Decisions.Count == 0) Append(sb, [.. advice, "", "", "", "", ""]);
             foreach (var d in r.Decisions)
-                Append(sb, [.. advice, d.Kind.Label(), d.Reason, d.Actor, YesNo(d.ActorVerified), Time(d.CreatedAt)]);
+                Append(sb, [.. advice, d.Kind.Label(), d.Reason, d.Actor, Login(d.ActorLogin), Time(d.CreatedAt)]);
         }
         return sb.ToString();
     }
 
     private static string Time(DateTime utc) => TaiwanTime.FromUtc(utc).ToString("yyyy-MM-dd HH:mm:ss");
-    private static string YesNo(bool value) => value ? "是" : "否";
+    private static string Login(string login) => login.Length > 0 ? login : "未驗證";
 
     private static void Append(StringBuilder sb, IEnumerable<string> cells) => sb.AppendJoin(',', cells.Select(Cell)).Append("\r\n");
 

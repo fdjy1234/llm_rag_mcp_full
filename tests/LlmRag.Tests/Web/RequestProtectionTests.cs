@@ -9,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace LlmRag.Tests.Web;
 
-/// <summary>別的網站不能透過使用者的瀏覽器操作本機的知識庫（跨站請求、DNS rebinding）；設定金鑰後 API 要檢查金鑰。</summary>
+/// <summary>別的網站不能透過使用者的瀏覽器操作本機的知識庫（跨站請求、DNS rebinding）；API 一律檢查金鑰。</summary>
 [Collection("postgres")]
 public class RequestProtectionTests(PostgresFixture pg)
 {
@@ -20,7 +20,7 @@ public class RequestProtectionTests(PostgresFixture pg)
         {
             services.RemoveAll<IMcpToolProvider>();
             services.AddSingleton<IMcpToolProvider>(new FakeMcpToolProvider());
-        }).WithWebHostBuilder(b => b.UseSetting("DOCUMENTS_API_KEY", apiKey ?? ""));
+        }).WithWebHostBuilder(b => b.UseSetting("DOCUMENTS_API_KEY", apiKey ?? TestAppFactory.ApiKey));
     }
 
     private static HttpRequestMessage Upload(params (string Name, string Value)[] headers)
@@ -154,5 +154,13 @@ public class RequestProtectionTests(PostgresFixture pg)
 
         Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(Get("/api/documents", ("X-Api-Key", "s3cret")))).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/")).StatusCode);
+    }
+
+    [Fact]
+    public async Task ApiKeyNotConfigured_ApiIsClosedInsteadOfOpen()
+    {
+        using var app = await StartAsync("");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await app.CreateClient().SendAsync(Get("/api/documents"))).StatusCode);
     }
 }

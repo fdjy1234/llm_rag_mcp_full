@@ -5,10 +5,13 @@ using LlmRag.Core.Cases.Simulated;
 using LlmRag.Core.Clauses;
 using LlmRag.Core.Data;
 using LlmRag.Core.Rag;
+using LlmRag.Web.Accounts;
 using LlmRag.Web.Api;
 using LlmRag.Web.Chat;
 using LlmRag.Web.Components;
 using LlmRag.Web.Infrastructure;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using MudBlazor.Services;
 
@@ -29,6 +32,7 @@ builder.Services.AddDbContextFactory<AppDbContext>((sp, options) =>
     options.UseLlmRagPostgres(sp.GetRequiredService<IConfiguration>().GetConnectionString("Default")
         ?? throw new InvalidOperationException("缺少連線字串 ConnectionStrings:Default")));
 
+builder.Services.AddAccounts();
 builder.Services.AddOllama();
 builder.Services.AddScoped<DocumentService>();
 builder.Services.AddScoped<SearchService>();
@@ -52,16 +56,24 @@ if (!app.Environment.IsDevelopment())
 }
 app.UseContentSecurityPolicy();
 app.UseCrossSiteProtection();
-app.UseDocumentsApiKey();
 // 只有網頁（非 /api）的 404 才轉到 not-found 頁面；API 要保持原本的狀態碼與方法
 app.UseWhen(ctx => !ctx.Request.Path.StartsWithSegments("/api"),
     branch => branch.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true));
 
+app.UseAuthentication();
+app.UseDocumentsApiKey();
+app.UseAuthorization();
+app.UsePasswordChange();
 app.UseAntiforgery();
 
-app.MapStaticAssets();
+app.MapStaticAssets().AllowAnonymous();   // 登入頁也需要樣式與腳本
 app.MapDocumentsApi();
 app.MapInsuranceDownloads();
+app.MapPost(SignIn.LogoutPath, async (HttpContext context, [FromForm] string? _) =>   // 收表單才會檢查防偽 token
+{
+    await context.SignOutAsync();
+    return Results.LocalRedirect(SignIn.LoginPath);
+});
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 
 app.Run();

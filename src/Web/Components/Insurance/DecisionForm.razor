@@ -1,4 +1,5 @@
 @inject AdviceService Advice
+@inject CurrentUser Me
 @inject ISnackbar Snackbar
 
 <section class="decision-form" aria-label="記錄決定">
@@ -17,7 +18,6 @@
 
 @code {
     [Parameter, EditorRequired] public AdviceRecord Record { get; set; } = default!;
-    [Parameter] public string Actor { get; set; } = "";
     [Parameter] public EventCallback OnSaved { get; set; }
 
     private AdviceDecisionKind? _kind;
@@ -31,12 +31,12 @@
         (_saving, _error) = (true, null);
         try
         {
-            await Advice.DecideAsync(Record.Id, kind, _reason, Actor);
+            await Advice.DecideAsync(Record.Id, kind, _reason, await Me.RequireActorAsync(UserRoles.Handler | UserRoles.Supervisor));
             (_kind, _reason) = (null, "");
             Snackbar.Add("已保存決定", Severity.Success);
             await OnSaved.InvokeAsync();
         }
-        catch (AdviceException ex) { _error = ex.Message; }
+        catch (Exception ex) when (ex is AdviceException or AccountException) { _error = ex.Message; }
         catch (Exception ex) { _error = $"決定沒有保存：{ex.Message}。請再試一次。"; }
         finally { _saving = false; }
     }

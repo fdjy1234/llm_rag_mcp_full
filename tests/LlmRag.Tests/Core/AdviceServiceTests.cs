@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using LlmRag.Core;
 using LlmRag.Core.Advice;
 using LlmRag.Core.Cases;
 using LlmRag.Core.Cases.Simulated;
@@ -27,7 +28,7 @@ public class AdviceServiceTests(PostgresFixture pg)
         var clauses = new ClauseService(factory, docs);
         if (loadClauses)
             foreach (var c in SampleClause.All)
-                await docs.ProcessAsync((await clauses.QueueVersionAsync(c.Line, c.Name, c.Kind, c.EffectiveFrom, c.File, c.ReadBytes())).DocumentId);
+                await docs.ProcessAsync((await clauses.QueueVersionAsync(c.Line, c.Name, c.Kind, c.EffectiveFrom, c.File, c.ReadBytes(), new Actor("條管"))).DocumentId);
         var model = new ScriptedChatClient((_, _, _) => reply is null ? throw new HttpRequestException("model down") : [ScriptedChatClient.Text(reply)]);
         return new Rig(new AdviceService(factory, new SimulatedCaseSource(), new SearchService(factory, new FakeEmbedder()), model), docs, clauses, model, factory);
     }
@@ -42,7 +43,7 @@ public class AdviceServiceTests(PostgresFixture pg)
     {
         var rig = await CreateAsync();
 
-        var record = await rig.Advice.GenerateAsync(caseNo, "", "王承辦");
+        var record = await rig.Advice.GenerateAsync(caseNo, "", new Actor("王承辦"));
 
         Assert.All(Sources(record), s => Assert.Equal(DateOnly.Parse(version), s.EffectiveFrom));
         Assert.Contains(expected, record.Prompt);
@@ -54,7 +55,7 @@ public class AdviceServiceTests(PostgresFixture pg)
     {
         var rig = await CreateAsync();
 
-        var id = (await rig.Advice.GenerateAsync("CLM-2026-0001", "已電話確認", "王承辦")).Id;
+        var id = (await rig.Advice.GenerateAsync("CLM-2026-0001", "已電話確認", new Actor("王承辦"))).Id;
 
         var r = (await rig.Advice.GetAsync(id))!;
         Assert.Equal((AdviceStatus.Completed, "建議部分賠付", "王承辦", false), (r.Status, r.Conclusion, r.Actor, r.ActorVerified));
@@ -69,11 +70,23 @@ public class AdviceServiceTests(PostgresFixture pg)
     }
 
     [Fact]
+    public async Task SignedInActor_IsRecordedAsVerified()
+    {
+        var rig = await CreateAsync();
+
+        var id = (await rig.Advice.GenerateAsync("CLM-2026-0001", "", new Actor("王承辦", "wang"))).Id;
+        await rig.Advice.DecideAsync(id, AdviceDecisionKind.Accepted, "同意", new Actor("李主管", "lee"));
+
+        var r = (await rig.Advice.GetAsync(id))!;
+        Assert.Equal(("wang", true, "lee", true), (r.ActorLogin, r.ActorVerified, r.Decisions[0].ActorLogin, r.Decisions[0].ActorVerified));
+    }
+
+    [Fact]
     public async Task Generate_DoesNotSendPersonalFieldsToModel()
     {
         var rig = await CreateAsync();
 
-        var record = await rig.Advice.GenerateAsync("CLM-2026-0001", "", "王承辦");
+        var record = await rig.Advice.GenerateAsync("CLM-2026-0001", "", new Actor("王承辦"));
 
         var sent = string.Join('\n', rig.Model.Seen.SelectMany(m => m).Select(m => m.Text));
         Assert.Contains("48,000", sent);
@@ -87,7 +100,7 @@ public class AdviceServiceTests(PostgresFixture pg)
     {
         var rig = await CreateAsync();
 
-        var record = await rig.Advice.GenerateAsync("CLM-2026-0001", "已致電林測試 0900-000-001 確認", "王承辦");
+        var record = await rig.Advice.GenerateAsync("CLM-2026-0001", "已致電林測試 0900-000-001 確認", new Actor("王承辦"));
 
         Assert.Contains("已致電〔被保險人〕 〔聯絡電話〕 確認", record.Prompt);
         Assert.DoesNotContain("林測試", string.Join('\n', rig.Model.Seen.SelectMany(m => m).Select(m => m.Text)));
@@ -98,7 +111,7 @@ public class AdviceServiceTests(PostgresFixture pg)
     {
         var rig = await CreateAsync("""<think>先看 {條款}</think>{"conclusion":"建議賠付","reasons":[null,{"text":"屬碰撞","sources":[1]},{"text":"無依據"}],"missing":null}""");
 
-        var result = Result(await rig.Advice.GenerateAsync("CLM-2026-0001", "", "王承辦"));
+        var result = Result(await rig.Advice.GenerateAsync("CLM-2026-0001", "", new Actor("王承辦")));
 
         Assert.Equal("建議賠付", result.Conclusion);
         Assert.Equal([1, 0], result.Reasons.Select(r => r.Sources.Count));
@@ -114,8 +127,8 @@ public class AdviceServiceTests(PostgresFixture pg)
         var cancelling = new ScriptedChatClient((_, _, _) => { cts.Cancel(); return [ScriptedChatClient.Text("{")]; });
         var cancelled = new AdviceService(rig.Factory, new SimulatedCaseSource(), new SearchService(rig.Factory, new FakeEmbedder()), cancelling);
 
-        await broken.GenerateAsync("CLM-2026-0001", "", "王承辦");
-        await cancelled.GenerateAsync("CLM-2026-0001", "", "王承辦", cts.Token);
+        await broken.GenerateAsync("CLM-2026-0001", "", new Actor("王承辦"));
+        await cancelled.GenerateAsync("CLM-2026-0001", "", new Actor("王承辦"), cts.Token);
 
         var saved = await rig.Advice.ListAsync(new());
         Assert.All(saved, r => Assert.Equal(AdviceStatus.Failed, r.Status));
@@ -130,7 +143,7 @@ public class AdviceServiceTests(PostgresFixture pg)
     {
         var rig = await CreateAsync(reply);
 
-        var record = await rig.Advice.GenerateAsync("CLM-2026-0001", "", "王承辦");
+        var record = await rig.Advice.GenerateAsync("CLM-2026-0001", "", new Actor("王承辦"));
 
         Assert.Equal(AdviceService.Insufficient, record.Conclusion);
         Assert.Equal(AdviceService.Insufficient, Result(record).Conclusion);
@@ -143,7 +156,7 @@ public class AdviceServiceTests(PostgresFixture pg)
     {
         var rig = await CreateAsync("好的：\n```json\n" + Good + "\n```");
 
-        Assert.Equal("建議部分賠付", (await rig.Advice.GenerateAsync("CLM-2026-0001", "", "王承辦")).Conclusion);
+        Assert.Equal("建議部分賠付", (await rig.Advice.GenerateAsync("CLM-2026-0001", "", new Actor("王承辦"))).Conclusion);
     }
 
     [Theory]
@@ -153,7 +166,7 @@ public class AdviceServiceTests(PostgresFixture pg)
     {
         var rig = await CreateAsync(reply);
 
-        var record = await rig.Advice.GenerateAsync("CLM-2026-0001", "", "王承辦");
+        var record = await rig.Advice.GenerateAsync("CLM-2026-0001", "", new Actor("王承辦"));
 
         var saved = (await rig.Advice.GetAsync(record.Id))!;
         Assert.Equal(AdviceStatus.Failed, saved.Status);
@@ -166,8 +179,8 @@ public class AdviceServiceTests(PostgresFixture pg)
     {
         var rig = await CreateAsync();
 
-        Assert.DoesNotContain("核保準則", (await rig.Advice.GenerateAsync("CLM-2026-0001", "", "a")).SourcesJson);
-        Assert.Contains(Sources(await rig.Advice.GenerateAsync("UW-2026-0001", "", "a")), s => s.FileName.Contains("核保準則"));
+        Assert.DoesNotContain("核保準則", (await rig.Advice.GenerateAsync("CLM-2026-0001", "", new Actor("a"))).SourcesJson);
+        Assert.Contains(Sources(await rig.Advice.GenerateAsync("UW-2026-0001", "", new Actor("a"))), s => s.FileName.Contains("核保準則"));
     }
 
     [Fact]
@@ -175,7 +188,7 @@ public class AdviceServiceTests(PostgresFixture pg)
     {
         var rig = await CreateAsync(loadClauses: false);
 
-        await Assert.ThrowsAsync<AdviceException>(() => rig.Advice.GenerateAsync("CLM-2026-0001", "", "王承辦"));
+        await Assert.ThrowsAsync<AdviceException>(() => rig.Advice.GenerateAsync("CLM-2026-0001", "", new Actor("王承辦")));
 
         Assert.Equal(0, rig.Model.Calls);
     }
@@ -184,12 +197,12 @@ public class AdviceServiceTests(PostgresFixture pg)
     public async Task Generate_WhenNewerApplicableVersionIsNotReady_IsRefusedInsteadOfUsingOldOne()
     {
         var rig = await CreateAsync();
-        await rig.Clauses.QueueVersionAsync("汽車車體損失保險", "保單條款", ClauseKind.PolicyTerms, new(2026, 8, 1), "a.md", "新條款"u8.ToArray());
+        await rig.Clauses.QueueVersionAsync("汽車車體損失保險", "保單條款", ClauseKind.PolicyTerms, new(2026, 8, 1), "a.md", "新條款"u8.ToArray(), new Actor("條管"));
 
-        var ex = await Assert.ThrowsAsync<AdviceException>(() => rig.Advice.GenerateAsync("CLM-2026-0002", "", "王承辦"));
+        var ex = await Assert.ThrowsAsync<AdviceException>(() => rig.Advice.GenerateAsync("CLM-2026-0002", "", new Actor("王承辦")));
 
         Assert.Contains("尚未處理完成", ex.Message);
-        Assert.Equal(AdviceStatus.Completed, (await rig.Advice.GenerateAsync("CLM-2026-0001", "", "王承辦")).Status);   // 較早的案件不受影響
+        Assert.Equal(AdviceStatus.Completed, (await rig.Advice.GenerateAsync("CLM-2026-0001", "", new Actor("王承辦"))).Status);   // 較早的案件不受影響
     }
 
     [Theory]
@@ -199,7 +212,7 @@ public class AdviceServiceTests(PostgresFixture pg)
     {
         var rig = await CreateAsync(loadClauses: false);
 
-        await Assert.ThrowsAsync<AdviceException>(() => rig.Advice.GenerateAsync(caseNo, "", actor));
+        await Assert.ThrowsAsync<AdviceException>(() => rig.Advice.GenerateAsync(caseNo, "", new Actor(actor)));
     }
 
     [Theory]
@@ -208,11 +221,13 @@ public class AdviceServiceTests(PostgresFixture pg)
     [InlineData("""TRUNCATE "AdviceRecords" CASCADE""")]
     [InlineData("""UPDATE "AdviceDecisions" SET "Reason" = 'x'""")]
     [InlineData("""DELETE FROM "AdviceDecisions" """)]
+    [InlineData("""UPDATE "SystemEvents" SET "Detail" = 'x'""")]
+    [InlineData("""TRUNCATE "SystemEvents" """)]
     public async Task Records_CannotBeChangedOrDeleted(string sql)
     {
         var rig = await CreateAsync();
-        var record = await rig.Advice.GenerateAsync("CLM-2026-0001", "", "王承辦");
-        await rig.Advice.DecideAsync(record.Id, AdviceDecisionKind.Accepted, "同意", "王承辦");
+        var record = await rig.Advice.GenerateAsync("CLM-2026-0001", "", new Actor("王承辦"));
+        await rig.Advice.DecideAsync(record.Id, AdviceDecisionKind.Accepted, "同意", new Actor("王承辦"));
 
         await using var db = rig.Factory.CreateDbContext();
         var ex = await Assert.ThrowsAsync<Npgsql.PostgresException>(() => db.Database.ExecuteSqlRawAsync(sql));
@@ -224,44 +239,47 @@ public class AdviceServiceTests(PostgresFixture pg)
     public async Task Decide_AppendsAndLatestComesFirst()
     {
         var rig = await CreateAsync();
-        var id = (await rig.Advice.GenerateAsync("CLM-2026-0001", "", "王承辦")).Id;
+        var id = (await rig.Advice.GenerateAsync("CLM-2026-0001", "", new Actor("王承辦"))).Id;
 
-        await rig.Advice.DecideAsync(id, AdviceDecisionKind.Accepted, "同意", "王承辦");
-        await rig.Advice.DecideAsync(id, AdviceDecisionKind.Rejected, "金額有誤", "李主管");
+        await rig.Advice.DecideAsync(id, AdviceDecisionKind.Accepted, "同意", new Actor("王承辦"));
+        await rig.Advice.DecideAsync(id, AdviceDecisionKind.Rejected, "金額有誤", new Actor("李主管"));
 
         var decisions = (await rig.Advice.GetAsync(id))!.Decisions;
         Assert.Equal([AdviceDecisionKind.Rejected, AdviceDecisionKind.Accepted], decisions.Select(d => d.Kind));
-        await Assert.ThrowsAsync<AdviceException>(() => rig.Advice.DecideAsync(id, AdviceDecisionKind.Accepted, " ", "王承辦"));
+        await Assert.ThrowsAsync<AdviceException>(() => rig.Advice.DecideAsync(id, AdviceDecisionKind.Accepted, " ", new Actor("王承辦")));
     }
 
     [Fact]
     public async Task Decide_OnFailedAdvice_IsRefused()
     {
         var rig = await CreateAsync(reply: null);
-        var id = (await rig.Advice.GenerateAsync("CLM-2026-0001", "", "王承辦")).Id;
+        var id = (await rig.Advice.GenerateAsync("CLM-2026-0001", "", new Actor("王承辦"))).Id;
 
-        await Assert.ThrowsAsync<AdviceException>(() => rig.Advice.DecideAsync(id, AdviceDecisionKind.Accepted, "同意", "王承辦"));
+        await Assert.ThrowsAsync<AdviceException>(() => rig.Advice.DecideAsync(id, AdviceDecisionKind.Accepted, "同意", new Actor("王承辦")));
     }
 
     [Fact]
     public async Task UsedClauseVersion_CannotBeDeleted_UnusedCan()
     {
         var rig = await CreateAsync();
-        var used = (await rig.Advice.GenerateAsync("CLM-2026-0001", "", "王承辦")).DocumentIds.Single();
+        var used = (await rig.Advice.GenerateAsync("CLM-2026-0001", "", new Actor("王承辦"))).DocumentIds.Single();
         var unused = (await rig.Clauses.ListAsync()).SelectMany(c => c.Versions).First(v => v.Id != used).Id;
 
-        await Assert.ThrowsAsync<DocumentInUseException>(() => rig.Docs.DeleteAsync(used));
+        await Assert.ThrowsAsync<DocumentInUseException>(() => rig.Clauses.DeleteVersionAsync(used, new Actor("條管", "clause")));
+        await Assert.ThrowsAsync<DocumentInUseException>(() => rig.Docs.DeleteAsync(unused));   // 一般刪除不留事件，不能用在條款
 
         Assert.NotNull(await rig.Docs.GetAsync(used));
-        Assert.True(await rig.Docs.DeleteAsync(unused));
+        Assert.True(await rig.Clauses.DeleteVersionAsync(unused, new Actor("條管", "clause")));
+        await using var db = rig.Factory.CreateDbContext();
+        Assert.Equal("clause", (await db.SystemEvents.SingleAsync(e => e.Action == "刪除條款版本")).ActorLogin);
     }
 
     [Fact]
     public async Task List_Filters()
     {
         var rig = await CreateAsync();
-        await rig.Advice.GenerateAsync("CLM-2026-0001", "", "王承辦");
-        await rig.Advice.GenerateAsync("CLM-2026-0002", "", "李承辦");
+        await rig.Advice.GenerateAsync("CLM-2026-0001", "", new Actor("王承辦"));
+        await rig.Advice.GenerateAsync("CLM-2026-0002", "", new Actor("李承辦"));
         var today = LlmRag.Core.TaiwanTime.Today;
 
         Assert.Equal(["CLM-2026-0002", "CLM-2026-0001"], (await rig.Advice.ListAsync(new())).Select(r => r.CaseNo));
@@ -275,8 +293,8 @@ public class AdviceServiceTests(PostgresFixture pg)
     public async Task Csv_ContainsDecision_AndNeutralizesFormulas()
     {
         var rig = await CreateAsync();
-        var id = (await rig.Advice.GenerateAsync("CLM-2026-0001", "", "=cmd()")).Id;
-        await rig.Advice.DecideAsync(id, AdviceDecisionKind.Modified, "改為\"全額\",另計", "李主管");
+        var id = (await rig.Advice.GenerateAsync("CLM-2026-0001", "", new Actor("=cmd()"))).Id;
+        await rig.Advice.DecideAsync(id, AdviceDecisionKind.Modified, "改為\"全額\",另計", new Actor("李主管"));
 
         var csv = AdviceCsv.Write(await rig.Advice.ListAsync(new()));
 

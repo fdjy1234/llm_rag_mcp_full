@@ -16,7 +16,7 @@ public record ErrorDto(string Error);
 
 /// <summary>
 /// 文件與搜尋的 REST API。除了給 curl 使用，MCP Server 也是透過這組 API 讀取文件庫（示範「MCP 呼叫遠端 Web API」）。
-/// 跨站請求與選用的 X-Api-Key 檢查在 <see cref="Infrastructure.RequestProtection"/>；沒有使用者登入，不適合直接對外開放。
+/// 跨站請求與 X-Api-Key 檢查在 <see cref="Infrastructure.RequestProtection"/>。持有金鑰等於可以讀寫整個知識庫，不受角色限制；條款版本仍不能由此修改或刪除。
 /// </summary>
 public static class DocumentsApi
 {

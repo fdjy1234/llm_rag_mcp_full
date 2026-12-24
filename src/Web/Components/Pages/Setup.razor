@@ -1,0 +1,41 @@
+@page "/setup"
+@layout AccountLayout
+@attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
+@inject UserService Users
+@inject NavigationManager Nav
+
+<PageTitle>建立第一個帳號</PageTitle>
+
+<AccountForm Title="建立第一個帳號" FormName="setup" SubmitText="建立帳號" Error="@_error" OnSubmit="CreateAsync"
+             Hint="這個帳號擁有全部角色，可以再建立其他人的帳號。既有的聊天紀錄會歸給它。">
+    <label>帳號<input name="Login" value="@Login" autocomplete="username" autocapitalize="none" maxlength="50" required autofocus /></label>
+    <label>姓名（會記在查核紀錄）<input name="DisplayName" value="@DisplayName" autocomplete="name" maxlength="50" required /></label>
+    <label>密碼（至少 @UserService.MinPasswordLength 個字元）<input name="Password" type="password" autocomplete="new-password" minlength="@UserService.MinPasswordLength" maxlength="128" required /></label>
+    <label>再輸入一次密碼<input name="Repeat" type="password" autocomplete="new-password" maxlength="128" required /></label>
+</AccountForm>
+
+@code {
+    [CascadingParameter] private HttpContext Http { get; set; } = default!;
+    [SupplyParameterFromForm(FormName = "setup")] private string? Login { get; set; }
+    [SupplyParameterFromForm(FormName = "setup")] private string? DisplayName { get; set; }
+    [SupplyParameterFromForm(FormName = "setup")] private string? Password { get; set; }
+    [SupplyParameterFromForm(FormName = "setup")] private string? Repeat { get; set; }
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (await Users.AnyAsync()) Nav.NavigateTo("login");
+    }
+
+    private async Task CreateAsync()
+    {
+        if (Password != Repeat) { _error = "兩次輸入的密碼不同。"; return; }
+        try
+        {
+            await Http.SignInAsync(SignIn.ToPrincipal(await Users.SetupAsync(Login ?? "", DisplayName ?? "", Password ?? "")));
+            Nav.NavigateTo("");
+        }
+        catch (AccountException ex) { _error = ex.Message; }
+    }
+}

@@ -29,17 +29,17 @@ public class AdviceService(IDbContextFactory<AppDbContext> dbFactory, ICaseSourc
     };
 
     /// <summary>無法開始（找不到案件、沒有適用的條款等）時丟出 AdviceException；開始之後的失敗記在回傳的紀錄裡。</summary>
-    public async Task<AdviceRecord> GenerateAsync(string caseNo, string notes, string actor, CancellationToken ct = default)
+    public async Task<AdviceRecord> GenerateAsync(string caseNo, string notes, Actor actor, CancellationToken ct = default)
     {
-        (caseNo, notes, actor) = (caseNo.Trim(), notes.Trim(), actor.Trim());
-        if (actor.Length == 0) throw new AdviceException("請填寫承辦人員姓名。");
+        (caseNo, notes) = (caseNo.Trim(), notes.Trim());
+        if (string.IsNullOrWhiteSpace(actor.Name)) throw new AdviceException("請填寫承辦人員姓名。");
         var file = await cases.GetAsync(caseNo, ct) ?? throw new AdviceException($"找不到案件 {caseNo}。");
         var versions = await SelectVersionsAsync(file, ct);
 
         var metadata = chat.GetService(typeof(ChatClientMetadata)) as ChatClientMetadata;
         var record = new AdviceRecord
         {
-            Actor = actor, CaseNo = file.CaseNo, CaseKind = file.Kind.ToString(), Line = file.Line, BaseDate = file.BaseDate,
+            Actor = actor.Name, ActorLogin = actor.Login, ActorVerified = actor.Verified, CaseNo = file.CaseNo, CaseKind = file.Kind.ToString(), Line = file.Line, BaseDate = file.BaseDate,
             CaseJson = JsonSerializer.Serialize(file, Json), Notes = notes, DocumentIds = versions.Select(v => v.Id).ToArray(),
             ModelProvider = metadata?.ProviderName ?? "", ModelName = metadata?.DefaultModelId ?? "未知",
             PromptVersion = AdvicePrompt.Version,
@@ -133,16 +133,16 @@ public class AdviceService(IDbContextFactory<AppDbContext> dbFactory, ICaseSourc
     }
 
     /// <summary>記錄人員的決定。只會新增；要更正就再記一筆，以最新的為準。</summary>
-    public async Task<AdviceDecision> DecideAsync(Guid adviceId, AdviceDecisionKind kind, string reason, string actor, CancellationToken ct = default)
+    public async Task<AdviceDecision> DecideAsync(Guid adviceId, AdviceDecisionKind kind, string reason, Actor actor, CancellationToken ct = default)
     {
-        (reason, actor) = (reason.Trim(), actor.Trim());
-        if (actor.Length == 0) throw new AdviceException("請填寫承辦人員姓名。");
+        reason = reason.Trim();
+        if (string.IsNullOrWhiteSpace(actor.Name)) throw new AdviceException("請填寫承辦人員姓名。");
         if (reason.Length == 0) throw new AdviceException("請填寫決定的原因。");
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         if (!await db.AdviceRecords.AnyAsync(a => a.Id == adviceId && a.Status == AdviceStatus.Completed, ct))
             throw new AdviceException("這筆建議不存在或沒有成功產生，不能記錄決定。");
-        var decision = new AdviceDecision { AdviceId = adviceId, Kind = kind, Reason = reason, Actor = actor };
+        var decision = new AdviceDecision { AdviceId = adviceId, Kind = kind, Reason = reason, Actor = actor.Name, ActorLogin = actor.Login, ActorVerified = actor.Verified };
         db.AdviceDecisions.Add(decision);
         await db.SaveChangesAsync(ct);
         return decision;
@@ -155,7 +155,7 @@ public class AdviceService(IDbContextFactory<AppDbContext> dbFactory, ICaseSourc
         var query = db.AdviceRecords.AsNoTracking();
         if (filter.CaseNo?.Trim() is { Length: > 0 } caseNo) query = query.Where(a => a.CaseNo.Contains(caseNo));
         if (filter.Actor?.Trim() is { Length: > 0 } actor)
-            query = query.Where(a => a.Actor.Contains(actor) || a.Decisions.Any(d => d.Actor.Contains(actor)));
+            query = query.Where(a => a.Actor.Contains(actor) || a.ActorLogin == actor || a.Decisions.Any(d => d.Actor.Contains(actor) || d.ActorLogin == actor));
         if (filter.From is { } from) { var start = TaiwanTime.StartOfDayUtc(from); query = query.Where(a => a.CreatedAt >= start); }
         if (filter.To is { } to) { var end = TaiwanTime.StartOfDayUtc(to.AddDays(1)); query = query.Where(a => a.CreatedAt < end); }
         return await query.OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.Id).Take(limit)
