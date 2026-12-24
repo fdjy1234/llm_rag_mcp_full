@@ -38,8 +38,11 @@ public static class DocumentsApi
             .DisableAntiforgery()   // 給 curl / 程式呼叫，沒有表單 token；跨站請求由 RequestProtection 依 Origin 擋下
             .WithMetadata(new RequestSizeLimitAttribute(RequestLimitBytes));
 
-        api.MapDelete("/documents/{id:guid}", async Task<Results<NoContent, NotFound>> (Guid id, DocumentService docs) =>
-            await docs.DeleteAsync(id) ? TypedResults.NoContent() : TypedResults.NotFound());
+        api.MapDelete("/documents/{id:guid}", async Task<Results<NoContent, NotFound, Conflict<ErrorDto>>> (Guid id, DocumentService docs) =>
+        {
+            try { return await docs.DeleteAsync(id) ? TypedResults.NoContent() : TypedResults.NotFound(); }
+            catch (DocumentInUseException ex) { return TypedResults.Conflict(new ErrorDto(ex.Message)); }
+        });
 
         api.MapGet("/search", SearchAsync);
 

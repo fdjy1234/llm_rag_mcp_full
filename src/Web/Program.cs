@@ -1,4 +1,8 @@
 using System.Text.Json.Serialization;
+using LlmRag.Core.Advice;
+using LlmRag.Core.Cases;
+using LlmRag.Core.Cases.Simulated;
+using LlmRag.Core.Clauses;
 using LlmRag.Core.Data;
 using LlmRag.Core.Rag;
 using LlmRag.Web.Api;
@@ -28,6 +32,9 @@ builder.Services.AddDbContextFactory<AppDbContext>((sp, options) =>
 builder.Services.AddOllama();
 builder.Services.AddScoped<DocumentService>();
 builder.Services.AddScoped<SearchService>();
+builder.Services.AddScoped<ClauseService>();
+builder.Services.AddSingleton<ICaseSource, SimulatedCaseSource>();   // 串接真正的核保理賠系統時換這一行
+builder.Services.AddScoped<AdviceService>();
 builder.Services.AddSingleton<ImportQueue>();
 builder.Services.AddHostedService<ImportWorker>();
 builder.Services.AddSingleton<ConversationStore>();
@@ -54,6 +61,7 @@ app.UseAntiforgery();
 
 app.MapStaticAssets();
 app.MapDocumentsApi();
+app.MapInsuranceDownloads();
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 
 app.Run();

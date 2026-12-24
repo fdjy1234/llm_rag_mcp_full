@@ -1,0 +1,25 @@
+@inject IJSRuntime JS
+
+@* 還沒有登入功能：姓名由人員自行填寫，紀錄會標示未驗證。瀏覽器會記住上次填的名字。 *@
+<MudTextField T="string" Value="Actor" ValueChanged="ChangeAsync" Label="承辦人員姓名" Variant="Variant.Outlined" Margin="Margin.Dense"
+              Error="@(Error is not null)" ErrorText="@Error" HelperText="尚無登入功能，紀錄會標示為「未驗證」" MaxLength="50" />
+
+@code {
+    private const string Key = "llmrag-actor";
+
+    [Parameter] public string Actor { get; set; } = "";
+    [Parameter] public EventCallback<string> ActorChanged { get; set; }
+    [Parameter] public string? Error { get; set; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && Actor.Length == 0 && await JS.InvokeAsync<string?>("localStorage.getItem", Key) is { Length: > 0 } saved)
+            await ActorChanged.InvokeAsync(saved);
+    }
+
+    private async Task ChangeAsync(string? value)
+    {
+        await ActorChanged.InvokeAsync(value ?? "");
+        await JS.InvokeVoidAsync("localStorage.setItem", Key, value ?? "");
+    }
+}

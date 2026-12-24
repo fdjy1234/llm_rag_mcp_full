@@ -1,0 +1,181 @@
+@page "/cases"
+@page "/cases/{CaseNo}"
+@implements IDisposable
+@inject ICaseSource Source
+@inject AdviceService Advice
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+
+<PageTitle>案件建議</PageTitle>
+
+<div class="workspace">
+    <section class="panel @(CaseNo is null ? "is-active" : "")" aria-label="案件清單">
+        <div class="panel-header">
+            <div>
+                <h1 class="page-title">案件</h1>
+                <MudText Typo="Typo.caption" Class="muted">來源：@Source.Name</MudText>
+            </div>
+            @if (Source.IsSimulated) { <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined">模擬資料</MudChip> }
+        </div>
+        <div class="panel-body">
+            <MudTextField @bind-Value="_filter" Label="搜尋案件" Placeholder="編號、險種或案由" Immediate="true" Clearable="true"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" />
+            @if (_loadError is not null) { <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Class="mt-3">讀不到案件：@_loadError。請重新整理頁面再試。</MudAlert> }
+            else if (!Filtered.Any()) { <p class="muted mt-3">沒有符合的案件。</p> }
+            <ul class="case-list">
+                @foreach (var c in Filtered)
+                {
+                    <li @key="c.CaseNo">
+                        <a href="@($"cases/{Uri.EscapeDataString(c.CaseNo)}")" class="case-item @(c.CaseNo == CaseNo ? "is-current" : "")" aria-current="@(c.CaseNo == CaseNo ? "true" : null)">
+                            <span class="muted">@c.CaseNo · @c.Kind.Label()</span>
+                            <span class="case-title">@c.Title</span>
+                            <span class="muted">@c.Line</span>
+                        </a>
+                    </li>
+                }
+            </ul>
+        </div>
+    </section>
+
+    <section class="panel @(CaseNo is not null ? "is-active" : "")" aria-label="案件內容與建議">
+        @if (_case is null)
+        {
+            <div class="empty-state">
+                <MudIcon Icon="@Icons.Material.Outlined.Assignment" Size="Size.Large" />
+                <div class="empty-title">@(CaseNo is null ? "選擇一個案件" : $"找不到案件 {CaseNo}")</div>
+                <div class="muted">系統會依案件的基準日選用條款版本，再提出建議。</div>
+                @if (CaseNo is not null) { <MudButton Href="cases">返回案件清單</MudButton> }
+            </div>
+        }
+        else
+        {
+            <div class="panel-header">
+                <div class="case-heading">
+                    <a href="cases" class="back-link">← 案件清單</a>
+                    <h2 class="page-title">@_case.Title</h2>
+                    <MudText Typo="Typo.caption" Class="muted">@_case.CaseNo · @_case.Kind.Label()</MudText>
+                </div>
+            </div>
+            <div class="panel-body advice-body">
+                <CaseDetails Case="_case" />
+
+                <section class="decision-form" aria-label="產生建議">
+                    <h3>@(_records.Count == 0 ? "產生建議" : "重新產生建議")</h3>
+                    <ActorField Actor="@_actor" ActorChanged="v => (_actor, _actorError) = (v, null)" Error="@_actorError" />
+                    <MudTextField @bind-Value="_notes" Label="補充說明（選填）" Variant="Variant.Outlined" Lines="2" MaxLength="2000"
+                                  HelperText="會送給模型，請不要輸入姓名、電話等個人資料" />
+                    @if (_error is not null) { <MudAlert Severity="Severity.Error" Variant="Variant.Outlined">@_error</MudAlert> }
+                    @if (_running is not null)
+                    {
+                        <div class="upload-progress" role="status">
+                            <MudProgressCircular Indeterminate="true" Size="Size.Small" Style="width:18px;height:18px" />
+                            <span>正在產生 @_running 的建議，本機模型可能要幾分鐘。可以離開，結果會存到查核紀錄。</span>
+                            <MudButton Size="Size.Small" OnClick="() => _cts?.Cancel()">停止</MudButton>
+                        </div>
+                    }
+                    else
+                    {
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="GenerateAsync">產生建議</MudButton>
+                    }
+                </section>
+
+                @if (_shown is not null)
+                {
+                    <AdviceView Record="_shown" />
+                    @if (_shown.Status == AdviceStatus.Completed)
+                    {
+                        <DecisionForm @key="_shown.Id" Record="_shown" Actor="@_actor" OnSaved="LoadRecordsAsync" />
+                    }
+                }
+                @if (_records.Count > 1)
+                {
+                    <h3>這個案件的所有建議</h3>
+                    <ul class="case-list">
+                        @foreach (var r in _records)
+                        {
+                            <li @key="r.Id">
+                                <button type="button" class="case-item @(r.Id == _shown?.Id ? "is-current" : "")" @onclick="() => _shown = r">
+                                    <span>@TaiwanTime.FromUtc(r.CreatedAt).ToString("yyyy-MM-dd HH:mm") · @(r.Status == AdviceStatus.Failed ? "失敗" : r.Conclusion)</span>
+                                </button>
+                            </li>
+                        }
+                    </ul>
+                }
+            </div>
+        }
+    </section>
+</div>
+
+@code {
+    [Parameter] public string? CaseNo { get; set; }
+
+    private IReadOnlyList<CaseFile> _cases = [];
+    private CaseFile? _case;
+    private IReadOnlyList<AdviceRecord> _records = [];
+    private AdviceRecord? _shown;
+    private string _filter = "", _notes = "", _actor = "";
+    private string? _loadError, _actorError, _error, _running;
+    private CancellationTokenSource? _cts;
+    private bool _disposed;
+
+    private IEnumerable<CaseFile> Filtered => string.IsNullOrWhiteSpace(_filter) ? _cases : _cases.Where(c =>
+        $"{c.CaseNo} {c.Line} {c.Title}".Contains(_filter.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { _cases = await Source.ListAsync(); }
+        catch (Exception ex) { _loadError = ex.Message; }
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_case is not null && _case.CaseNo == CaseNo) return;
+        (_case, _records, _shown, _error, _notes) = (null, [], null, null, "");
+        if (CaseNo is not { } requested) return;
+        try
+        {
+            var found = await Source.GetAsync(requested);
+            if (CaseNo != requested) return;   // 等待時已切換到別的案件
+            _case = found;
+            await LoadRecordsAsync();
+        }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+
+    private async Task LoadRecordsAsync()
+    {
+        if (_case?.CaseNo is not { } caseNo) return;
+        var records = (await Advice.ListAsync(new AdviceFilter(CaseNo: caseNo))).Where(r => r.CaseNo == caseNo).ToList();
+        if (_case?.CaseNo != caseNo) return;
+        _records = records;
+        _shown = records.FirstOrDefault(r => r.Id == _shown?.Id) ?? records.FirstOrDefault();
+    }
+
+    private async Task GenerateAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_actor)) { _actorError = "請填寫姓名，查核紀錄需要它"; return; }
+        var caseNo = _case!.CaseNo;
+        (_running, _error) = (caseNo, null);
+        _cts = new CancellationTokenSource();
+        string? error = null;
+        AdviceRecord? record = null;
+        try { record = await Advice.GenerateAsync(caseNo, _notes, _actor, _cts.Token); }
+        catch (AdviceException ex) { error = ex.Message; }
+        catch (Exception ex) { error = $"建議沒有保存，因此不顯示：{ex.Message}"; }
+        finally { _running = null; }
+
+        if (_disposed) return;
+        if (_case?.CaseNo != caseNo)
+        {
+            Snackbar.Add($"{caseNo}：{error ?? "建議已產生，可回到該案件查看"}", error is null ? Severity.Info : Severity.Error);
+            return;
+        }
+        _error = error;
+        if (record is null) return;
+        _shown = record;
+        await LoadRecordsAsync();
+    }
+
+    // 離開頁面不取消：模型繼續跑完並留下紀錄
+    public void Dispose() => _disposed = true;
+}

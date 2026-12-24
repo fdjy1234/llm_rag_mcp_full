@@ -13,6 +13,9 @@ public enum ImportOutcome { Created, Replaced, Unchanged, Failed }
 
 public record ImportResult(Guid DocumentId, ImportOutcome Outcome, int ChunkCount, string? Error = null);
 
+/// <summary>條款版本已用於建議，查核時需要它，所以不能刪除。</summary>
+public class DocumentInUseException(string message) : Exception(message);
+
 public record QueuedImport(Guid DocumentId, bool IsNew, bool Unchanged, int ChunkCount);
 
 /// <summary>
@@ -58,6 +61,8 @@ public class DocumentService(IDbContextFactory<AppDbContext> dbFactory, IEmbeddi
         {
             await using var db = await dbFactory.CreateDbContextAsync(ct);
             var doc = await db.Documents.FirstOrDefaultAsync(d => d.FileName == name, ct);
+            if (doc?.ClauseId is not null)
+                throw new ImportException("這是條款版本的檔名，不能由知識庫覆蓋；請到「條款」頁新增版本。");
             if (doc is { Status: DocumentStatus.Ready } && doc.ContentHash == hash)
             {
                 doc.Error = null;   // 可能留有上次更新失敗的訊息
@@ -93,10 +98,10 @@ public class DocumentService(IDbContextFactory<AppDbContext> dbFactory, IEmbeddi
         return true;
     }
 
-    private static string Hash(string content) =>
+    internal static string Hash(string content) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(ChunkingVersion + "\n" + content)));
 
-    private static void SetPending(Document doc, string content, string hash)
+    internal static void SetPending(Document doc, string content, string hash)
     {
         (doc.PendingContent, doc.PendingHash) = (content, hash);
         (doc.ProcessedChunks, doc.TotalChunks) = (0, 0);
@@ -198,6 +203,7 @@ public class DocumentService(IDbContextFactory<AppDbContext> dbFactory, IEmbeddi
                 Id = d.Id, FileName = d.FileName, ContentHash = d.ContentHash, Status = d.Status,
                 Error = d.Error, ChunkCount = d.ChunkCount, CreatedAt = d.CreatedAt,
                 PendingHash = d.PendingHash, ProcessedChunks = d.ProcessedChunks, TotalChunks = d.TotalChunks,
+                ClauseId = d.ClauseId, EffectiveFrom = d.EffectiveFrom,
             })
             .ToListAsync();
     }
@@ -208,10 +214,18 @@ public class DocumentService(IDbContextFactory<AppDbContext> dbFactory, IEmbeddi
         return await db.Documents.AsNoTracking().FirstOrDefaultAsync(d => d.Id == id);
     }
 
+    /// <summary>刪除文件。曾用於建議的條款版本不能刪除，會丟出 DocumentInUseException。</summary>
     public async Task<bool> DeleteAsync(Guid id)
     {
         await using var db = await dbFactory.CreateDbContextAsync();
-        return await db.Documents.Where(d => d.Id == id).ExecuteDeleteAsync() > 0;
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        // 先鎖住文件再檢查：保存建議時也會鎖它，兩邊同時發生才不會漏掉
+        await db.Database.ExecuteSqlAsync($"""SELECT 1 FROM "Documents" WHERE "Id" = {id} FOR UPDATE""");
+        if (await db.AdviceRecords.AnyAsync(a => a.DocumentIds.Contains(id)))
+            throw new DocumentInUseException("這個條款版本已用於案件建議，查核時需要它，不能刪除。");
+        var deleted = await db.Documents.Where(d => d.Id == id).ExecuteDeleteAsync() > 0;
+        await transaction.CommitAsync();
+        return deleted;
     }
 
     /// <summary>停在「處理中」卻沒有待處理內容的文件（舊版程式在處理途中被關掉）無法接著做；啟動時標成失敗，讓使用者重試。</summary>

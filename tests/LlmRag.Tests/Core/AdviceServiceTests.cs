@@ -1,0 +1,288 @@
+using System.Text;
+using System.Text.Json;
+using LlmRag.Core.Advice;
+using LlmRag.Core.Cases;
+using LlmRag.Core.Cases.Simulated;
+using LlmRag.Core.Clauses;
+using LlmRag.Core.Data;
+using LlmRag.Core.Rag;
+using LlmRag.Tests.Support;
+using LlmRag.Tests.Web;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.AI;
+
+namespace LlmRag.Tests.Core;
+
+[Collection("postgres")]
+public class AdviceServiceTests(PostgresFixture pg)
+{
+    private const string Good = """{"conclusion":"建議部分賠付","summary":"扣除自負額","reasons":[{"text":"屬碰撞","sources":[1]}],"missing":["發票"],"confirm":["金額"]}""";
+
+    private sealed record Rig(AdviceService Advice, DocumentService Docs, ClauseService Clauses, ScriptedChatClient Model, TestDbFactory Factory);
+
+    private async Task<Rig> CreateAsync(string? reply = Good, bool loadClauses = true)
+    {
+        var (factory, _) = await TestDb.CreateAsync(pg);
+        var docs = new DocumentService(factory, new FakeEmbedder());
+        var clauses = new ClauseService(factory, docs);
+        if (loadClauses)
+            foreach (var c in SampleClause.All)
+                await docs.ProcessAsync((await clauses.QueueVersionAsync(c.Line, c.Name, c.Kind, c.EffectiveFrom, c.File, c.ReadBytes())).DocumentId);
+        var model = new ScriptedChatClient((_, _, _) => reply is null ? throw new HttpRequestException("model down") : [ScriptedChatClient.Text(reply)]);
+        return new Rig(new AdviceService(factory, new SimulatedCaseSource(), new SearchService(factory, new FakeEmbedder()), model), docs, clauses, model, factory);
+    }
+
+    private static AdviceResult Result(AdviceRecord r) => JsonSerializer.Deserialize<AdviceResult>(r.ResultJson!, JsonSerializerOptions.Web)!;
+    private static List<AdviceSource> Sources(AdviceRecord r) => JsonSerializer.Deserialize<List<AdviceSource>>(r.SourcesJson, JsonSerializerOptions.Web)!;
+
+    [Theory]
+    [InlineData("CLM-2026-0001", "2025-01-01", "三千元", "五千元")]   // 保單 2026-03-01 生效 → 舊版
+    [InlineData("CLM-2026-0002", "2026-07-01", "五千元", "三千元")]   // 保單 2026-08-15 生效 → 新版
+    public async Task Generate_UsesClauseVersionForBaseDate(string caseNo, string version, string expected, string other)
+    {
+        var rig = await CreateAsync();
+
+        var record = await rig.Advice.GenerateAsync(caseNo, "", "王承辦");
+
+        Assert.All(Sources(record), s => Assert.Equal(DateOnly.Parse(version), s.EffectiveFrom));
+        Assert.Contains(expected, record.Prompt);
+        Assert.DoesNotContain(other, record.Prompt);
+    }
+
+    [Fact]
+    public async Task Generate_SavesEverythingNeededForAudit()
+    {
+        var rig = await CreateAsync();
+
+        var id = (await rig.Advice.GenerateAsync("CLM-2026-0001", "已電話確認", "王承辦")).Id;
+
+        var r = (await rig.Advice.GetAsync(id))!;
+        Assert.Equal((AdviceStatus.Completed, "建議部分賠付", "王承辦", false), (r.Status, r.Conclusion, r.Actor, r.ActorVerified));
+        Assert.Contains("路口碰撞", JsonSerializer.Deserialize<CaseFile>(r.CaseJson, AdviceService.Json)!.Title);
+        Assert.Contains("已電話確認", r.Prompt);
+        Assert.Equal(Good, r.RawOutput);
+        Assert.NotEmpty(r.PromptVersion);
+        Assert.NotEmpty(r.ModelName);
+        Assert.NotEmpty(r.DocumentIds);
+        Assert.All(Sources(r), s => { Assert.NotEmpty(s.Text); Assert.NotEmpty(s.ContentHash); });
+        Assert.Equal(["發票"], Result(r).Missing);
+    }
+
+    [Fact]
+    public async Task Generate_DoesNotSendPersonalFieldsToModel()
+    {
+        var rig = await CreateAsync();
+
+        var record = await rig.Advice.GenerateAsync("CLM-2026-0001", "", "王承辦");
+
+        var sent = string.Join('\n', rig.Model.Seen.SelectMany(m => m).Select(m => m.Text));
+        Assert.Contains("48,000", sent);
+        Assert.DoesNotContain("林測試", sent);
+        Assert.DoesNotContain("0900-000-001", sent);
+        Assert.Contains("林測試", JsonSerializer.Deserialize<CaseFile>(record.CaseJson, AdviceService.Json)!.Fields.Select(f => f.Value));
+    }
+
+    [Fact]
+    public async Task Generate_MasksPersonalValuesTypedIntoNotes()
+    {
+        var rig = await CreateAsync();
+
+        var record = await rig.Advice.GenerateAsync("CLM-2026-0001", "已致電林測試 0900-000-001 確認", "王承辦");
+
+        Assert.Contains("已致電〔被保險人〕 〔聯絡電話〕 確認", record.Prompt);
+        Assert.DoesNotContain("林測試", string.Join('\n', rig.Model.Seen.SelectMany(m => m).Select(m => m.Text)));
+    }
+
+    [Fact]
+    public async Task Generate_ToleratesMissingAndNullFields()
+    {
+        var rig = await CreateAsync("""<think>先看 {條款}</think>{"conclusion":"建議賠付","reasons":[null,{"text":"屬碰撞","sources":[1]},{"text":"無依據"}],"missing":null}""");
+
+        var result = Result(await rig.Advice.GenerateAsync("CLM-2026-0001", "", "王承辦"));
+
+        Assert.Equal("建議賠付", result.Conclusion);
+        Assert.Equal([1, 0], result.Reasons.Select(r => r.Sources.Count));
+        Assert.Empty(result.Missing);
+    }
+
+    [Fact]
+    public async Task Generate_CancelledOrSearchDown_IsRecordedToo()
+    {
+        var rig = await CreateAsync();
+        var broken = new AdviceService(rig.Factory, new SimulatedCaseSource(), new SearchService(rig.Factory, new FakeEmbedder { FailNext = true }), rig.Model);
+        using var cts = new CancellationTokenSource();
+        var cancelling = new ScriptedChatClient((_, _, _) => { cts.Cancel(); return [ScriptedChatClient.Text("{")]; });
+        var cancelled = new AdviceService(rig.Factory, new SimulatedCaseSource(), new SearchService(rig.Factory, new FakeEmbedder()), cancelling);
+
+        await broken.GenerateAsync("CLM-2026-0001", "", "王承辦");
+        await cancelled.GenerateAsync("CLM-2026-0001", "", "王承辦", cts.Token);
+
+        var saved = await rig.Advice.ListAsync(new());
+        Assert.All(saved, r => Assert.Equal(AdviceStatus.Failed, r.Status));
+        Assert.Equal(["產生途中被人員中斷。", "ollama down"], saved.Select(r => r.Error));
+    }
+
+    [Theory]
+    [InlineData("""{"conclusion":"建議賠付","summary":"x","reasons":[{"text":"沒有依據","sources":[]}],"missing":[],"confirm":[]}""")]
+    [InlineData("""{"conclusion":"建議賠付","summary":"x","reasons":[{"text":"捏造","sources":[99]}],"missing":[],"confirm":[]}""")]
+    [InlineData("""{"conclusion":"隨便賠","summary":"x","reasons":[{"text":"屬碰撞","sources":[1]}],"missing":[],"confirm":[]}""")]
+    public async Task Generate_WithoutValidBasisOrConclusion_IsInsufficient(string reply)
+    {
+        var rig = await CreateAsync(reply);
+
+        var record = await rig.Advice.GenerateAsync("CLM-2026-0001", "", "王承辦");
+
+        Assert.Equal(AdviceService.Insufficient, record.Conclusion);
+        Assert.Equal(AdviceService.Insufficient, Result(record).Conclusion);
+        Assert.DoesNotContain(Result(record).Reasons, r => r.Sources.Contains(99));
+        Assert.Equal(reply, record.RawOutput);
+    }
+
+    [Fact]
+    public async Task Generate_AcceptsJsonWrappedInText()
+    {
+        var rig = await CreateAsync("好的：\n```json\n" + Good + "\n```");
+
+        Assert.Equal("建議部分賠付", (await rig.Advice.GenerateAsync("CLM-2026-0001", "", "王承辦")).Conclusion);
+    }
+
+    [Theory]
+    [InlineData(null, "model down")]
+    [InlineData("我不知道", "格式")]
+    public async Task Generate_Failure_IsRecordedToo(string? reply, string error)
+    {
+        var rig = await CreateAsync(reply);
+
+        var record = await rig.Advice.GenerateAsync("CLM-2026-0001", "", "王承辦");
+
+        var saved = (await rig.Advice.GetAsync(record.Id))!;
+        Assert.Equal(AdviceStatus.Failed, saved.Status);
+        Assert.Contains(error, saved.Error);
+        Assert.Equal("", saved.Conclusion);
+    }
+
+    [Fact]
+    public async Task Generate_ClaimIgnoresUnderwritingGuide_ButUnderwritingUsesIt()
+    {
+        var rig = await CreateAsync();
+
+        Assert.DoesNotContain("核保準則", (await rig.Advice.GenerateAsync("CLM-2026-0001", "", "a")).SourcesJson);
+        Assert.Contains(Sources(await rig.Advice.GenerateAsync("UW-2026-0001", "", "a")), s => s.FileName.Contains("核保準則"));
+    }
+
+    [Fact]
+    public async Task Generate_WithoutApplicableClause_IsRefusedBeforeCallingModel()
+    {
+        var rig = await CreateAsync(loadClauses: false);
+
+        await Assert.ThrowsAsync<AdviceException>(() => rig.Advice.GenerateAsync("CLM-2026-0001", "", "王承辦"));
+
+        Assert.Equal(0, rig.Model.Calls);
+    }
+
+    [Fact]
+    public async Task Generate_WhenNewerApplicableVersionIsNotReady_IsRefusedInsteadOfUsingOldOne()
+    {
+        var rig = await CreateAsync();
+        await rig.Clauses.QueueVersionAsync("汽車車體損失保險", "保單條款", ClauseKind.PolicyTerms, new(2026, 8, 1), "a.md", "新條款"u8.ToArray());
+
+        var ex = await Assert.ThrowsAsync<AdviceException>(() => rig.Advice.GenerateAsync("CLM-2026-0002", "", "王承辦"));
+
+        Assert.Contains("尚未處理完成", ex.Message);
+        Assert.Equal(AdviceStatus.Completed, (await rig.Advice.GenerateAsync("CLM-2026-0001", "", "王承辦")).Status);   // 較早的案件不受影響
+    }
+
+    [Theory]
+    [InlineData("CLM-2026-0001", " ")]
+    [InlineData("不存在", "王承辦")]
+    public async Task Generate_InvalidRequest_IsRefused(string caseNo, string actor)
+    {
+        var rig = await CreateAsync(loadClauses: false);
+
+        await Assert.ThrowsAsync<AdviceException>(() => rig.Advice.GenerateAsync(caseNo, "", actor));
+    }
+
+    [Theory]
+    [InlineData("""UPDATE "AdviceRecords" SET "Conclusion" = '建議賠付'""")]
+    [InlineData("""DELETE FROM "AdviceRecords" """)]
+    [InlineData("""TRUNCATE "AdviceRecords" CASCADE""")]
+    [InlineData("""UPDATE "AdviceDecisions" SET "Reason" = 'x'""")]
+    [InlineData("""DELETE FROM "AdviceDecisions" """)]
+    public async Task Records_CannotBeChangedOrDeleted(string sql)
+    {
+        var rig = await CreateAsync();
+        var record = await rig.Advice.GenerateAsync("CLM-2026-0001", "", "王承辦");
+        await rig.Advice.DecideAsync(record.Id, AdviceDecisionKind.Accepted, "同意", "王承辦");
+
+        await using var db = rig.Factory.CreateDbContext();
+        var ex = await Assert.ThrowsAsync<Npgsql.PostgresException>(() => db.Database.ExecuteSqlRawAsync(sql));
+
+        Assert.Contains("不可修改或刪除", ex.MessageText);
+    }
+
+    [Fact]
+    public async Task Decide_AppendsAndLatestComesFirst()
+    {
+        var rig = await CreateAsync();
+        var id = (await rig.Advice.GenerateAsync("CLM-2026-0001", "", "王承辦")).Id;
+
+        await rig.Advice.DecideAsync(id, AdviceDecisionKind.Accepted, "同意", "王承辦");
+        await rig.Advice.DecideAsync(id, AdviceDecisionKind.Rejected, "金額有誤", "李主管");
+
+        var decisions = (await rig.Advice.GetAsync(id))!.Decisions;
+        Assert.Equal([AdviceDecisionKind.Rejected, AdviceDecisionKind.Accepted], decisions.Select(d => d.Kind));
+        await Assert.ThrowsAsync<AdviceException>(() => rig.Advice.DecideAsync(id, AdviceDecisionKind.Accepted, " ", "王承辦"));
+    }
+
+    [Fact]
+    public async Task Decide_OnFailedAdvice_IsRefused()
+    {
+        var rig = await CreateAsync(reply: null);
+        var id = (await rig.Advice.GenerateAsync("CLM-2026-0001", "", "王承辦")).Id;
+
+        await Assert.ThrowsAsync<AdviceException>(() => rig.Advice.DecideAsync(id, AdviceDecisionKind.Accepted, "同意", "王承辦"));
+    }
+
+    [Fact]
+    public async Task UsedClauseVersion_CannotBeDeleted_UnusedCan()
+    {
+        var rig = await CreateAsync();
+        var used = (await rig.Advice.GenerateAsync("CLM-2026-0001", "", "王承辦")).DocumentIds.Single();
+        var unused = (await rig.Clauses.ListAsync()).SelectMany(c => c.Versions).First(v => v.Id != used).Id;
+
+        await Assert.ThrowsAsync<DocumentInUseException>(() => rig.Docs.DeleteAsync(used));
+
+        Assert.NotNull(await rig.Docs.GetAsync(used));
+        Assert.True(await rig.Docs.DeleteAsync(unused));
+    }
+
+    [Fact]
+    public async Task List_Filters()
+    {
+        var rig = await CreateAsync();
+        await rig.Advice.GenerateAsync("CLM-2026-0001", "", "王承辦");
+        await rig.Advice.GenerateAsync("CLM-2026-0002", "", "李承辦");
+        var today = LlmRag.Core.TaiwanTime.Today;
+
+        Assert.Equal(["CLM-2026-0002", "CLM-2026-0001"], (await rig.Advice.ListAsync(new())).Select(r => r.CaseNo));
+        Assert.Equal(["CLM-2026-0001"], (await rig.Advice.ListAsync(new(CaseNo: "0001"))).Select(r => r.CaseNo));
+        Assert.Equal(["CLM-2026-0002"], (await rig.Advice.ListAsync(new(Actor: "李"))).Select(r => r.CaseNo));
+        Assert.Equal(2, (await rig.Advice.ListAsync(new(From: today, To: today))).Count);
+        Assert.Empty(await rig.Advice.ListAsync(new(To: today.AddDays(-1))));
+    }
+
+    [Fact]
+    public async Task Csv_ContainsDecision_AndNeutralizesFormulas()
+    {
+        var rig = await CreateAsync();
+        var id = (await rig.Advice.GenerateAsync("CLM-2026-0001", "", "=cmd()")).Id;
+        await rig.Advice.DecideAsync(id, AdviceDecisionKind.Modified, "改為\"全額\",另計", "李主管");
+
+        var csv = AdviceCsv.Write(await rig.Advice.ListAsync(new()));
+
+        Assert.StartsWith("\uFEFF", csv);   // Excel 才會用 UTF-8 開啟
+        Assert.Contains("\"'=cmd()\"", csv);
+        Assert.Contains("\"改為\"\"全額\"\",另計\"", csv);
+        Assert.Contains("修改後採納", csv);
+    }
+}
