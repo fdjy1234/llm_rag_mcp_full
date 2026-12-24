@@ -96,7 +96,7 @@ curl.exe -H "X-Api-Key: 你設定的金鑰" -F "file=@docs/sample/退貨與退�
 
 依案件適用的條款版本提出建議，並保存日後查核所需的紀錄。建議只供參考，決定由人員負責；系統不計算金額，也不回寫核保理賠系統。
 
-> 案件目前來自**內建的虛構資料**（`SimulatedCaseSource`）。串接真正的核保理賠系統時，實作 `ICaseSource` 並更換 `Program.cs` 的註冊即可。
+> 沒有設定 `CASES_URL` 時，案件來自**內建的虛構資料**，畫面會標示「模擬資料」。串接真正的核保理賠系統時，請對方依 [`docs/case-api.md`](docs/case-api.md) 提供兩個唯讀端點，再設定 `CASES_URL`、`CASES_API_KEY`、`CASES_NAME`。
 
 1. **條款**：填險種、名稱、類別與生效日後上傳。改版時用新的生效日新增，舊版與原始檔都會保留。試用時按「載入虛構範例」。
 2. **案件建議**：選案件後產生建議，紀錄會記在登入的帳號名下。系統選用「生效日不晚於案件基準日」的最新一版；那一版還沒處理完成時會拒絕，不會退回舊版。每條理由都標示依據的段落，沒有有效依據時結論一律是「資料不足，無法建議」。
@@ -165,6 +165,7 @@ LLM_API_KEY=金鑰
 | `McpServer__Dll` | 自動推算 | MCP Server 的 dll 路徑（compose 內為 `/app/mcp/LlmRag.McpServer.dll`） |
 | `McpServer__DocumentsApiUrl` | `http://localhost:8080` | MCP 要呼叫的文件 API 位址 |
 | `LLM_PROVIDER`、`LLM_URL`、`LLM_MODEL`、`LLM_API_KEY`、`LLM_OMIT_TEMPERATURE` | `ollama`，其餘空 | 更換聊天模型，見上一節（`Llm__Provider` 等效果相同） |
+| `CASES_URL`、`CASES_API_KEY`、`CASES_NAME` | 空（使用虛構案件） | 核保理賠系統的介接，見 [`docs/case-api.md`](docs/case-api.md)（`Cases__Url` 等效果相同） |
 | `DOCUMENTS_API_KEY` | 自動產生 | 呼叫 `/api` 要帶的 `X-Api-Key`；要從外部程式呼叫時才需要設定（`McpServer__DocumentsApiKey` 效果相同且優先） |
 | `AllowedHosts` | `localhost;127.0.0.1;[::1]` | 允許的 `Host` 名稱，以分號分隔；用其他網域名稱開啟時要加進來 |
 | `WEATHER_API_URL` / `GEOCODING_API_URL` | Open-Meteo | 天氣與地理編碼 API |

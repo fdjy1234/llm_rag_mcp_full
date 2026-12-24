@@ -83,7 +83,7 @@ public static class AdviceEval
     {
         public string Name => "評估題庫";
         public bool IsSimulated => true;
-        public Task<IReadOnlyList<CaseFile>> ListAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<CaseFile>>(cases.Select(c => c.Case).ToList());
-        public Task<CaseFile?> GetAsync(string caseNo, CancellationToken ct = default) => Task.FromResult(cases.FirstOrDefault(c => c.Case.CaseNo == caseNo)?.Case);
+        public Task<IReadOnlyList<CaseSummary>> SearchAsync(string query, Actor actor, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<CaseFile?> GetAsync(string caseNo, Actor actor, CancellationToken ct = default) => Task.FromResult(cases.FirstOrDefault(c => c.Case.CaseNo == caseNo)?.Case);
     }
 }

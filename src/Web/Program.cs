@@ -1,7 +1,6 @@
 using System.Text.Json.Serialization;
 using LlmRag.Core.Advice;
 using LlmRag.Core.Cases;
-using LlmRag.Core.Cases.Simulated;
 using LlmRag.Core.Clauses;
 using LlmRag.Core.Data;
 using LlmRag.Core.Rag;
@@ -37,7 +36,7 @@ builder.Services.AddModels();
 builder.Services.AddScoped<DocumentService>();
 builder.Services.AddScoped<SearchService>();
 builder.Services.AddScoped<ClauseService>();
-builder.Services.AddSingleton<ICaseSource, SimulatedCaseSource>();   // 串接真正的核保理賠系統時換這一行
+builder.Services.AddCaseSource();
 builder.Services.AddScoped<AdviceService>();
 builder.Services.AddSingleton<ImportQueue>();
 builder.Services.AddHostedService<ImportWorker>();
@@ -50,6 +49,9 @@ var app = builder.Build();
 
 var llm = app.Services.GetRequiredService<LlmSettings>();   // 設定錯誤時在這裡就停止，不等到有人提問
 app.Logger.LogInformation("聊天模型：{Llm}", llm);
+var cases = app.Services.GetRequiredService<ICaseSource>();
+app.Logger.LogInformation("案件來源：{Name}（{Kind}）", cases.Name, cases.IsSimulated ? "虛構資料" : "核保理賠系統");
+if (cases is HttpCaseSource { IsPlaintext: true }) app.Logger.LogWarning("Cases:Url 使用 http，案件的個人資料與金鑰會以明文經過網路；請改用 https。");
 if (llm.IsPlaintext) app.Logger.LogWarning("Llm:Url 使用 http，案件內容與金鑰會以明文經過網路；請改用 https。");
 
 await DatabaseInitializer.InitializeAsync(app.Services.CreateScope().ServiceProvider, app.Logger);

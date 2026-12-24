@@ -34,6 +34,10 @@ services:
       Llm__Model: ${LLM_MODEL:-}
       Llm__ApiKey: ${LLM_API_KEY:-}
       Llm__OmitTemperature: ${LLM_OMIT_TEMPERATURE:-}
+      # 核保理賠系統；沒設定網址時使用內建的虛構案件（格式見 docs/case-api.md）
+      Cases__Url: ${CASES_URL:-}
+      Cases__ApiKey: ${CASES_API_KEY:-}
+      Cases__Name: ${CASES_NAME:-}
       McpServer__Dll: /app/mcp/LlmRag.McpServer.dll
       McpServer__DocumentsApiUrl: http://localhost:8080
       DOCUMENTS_API_KEY: ${DOCUMENTS_API_KEY:-}   # 從外部程式呼叫 /api 時才需要；沒設定就自動產生
