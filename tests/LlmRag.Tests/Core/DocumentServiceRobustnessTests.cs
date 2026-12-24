@@ -102,4 +102,28 @@ public class DocumentServiceRobustnessTests(PostgresFixture pg)
         Assert.Equal(DocumentStatus.Failed, doc.Status);
         Assert.NotNull(doc.Error);
     }
+
+    [Fact]
+    public async Task Import_UpdateInProgress_OldVersionStaysSearchable_AndSurvivesCancel()
+    {
+        var (factory, _) = await TestDb.CreateAsync(pg);
+        var embedder = new GatedEmbedder("卡住");
+        var service = new DocumentService(factory, embedder);
+        await service.ImportAsync("a.md", Utf8("舊版咖啡"));
+        using var cts = new CancellationTokenSource();
+
+        var update = service.ImportAsync("a.md", Utf8("卡住的新版"), cts.Token);
+        await embedder.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var during = await new SearchService(factory, new FakeEmbedder()).SearchAsync("咖啡");
+        cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => update);
+
+        Assert.Contains("舊版咖啡", Assert.Single(during).Text);
+        await using var db = factory.CreateDbContext();
+        var doc = await db.Documents.Include(d => d.Chunks).SingleAsync();
+        Assert.Equal(DocumentStatus.Ready, doc.Status);
+        Assert.Equal("舊版咖啡", doc.Content);
+        Assert.Single(doc.Chunks);
+        Assert.NotNull(doc.Error);
+    }
 }

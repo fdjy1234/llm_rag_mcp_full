@@ -92,4 +92,21 @@ public class UiSmokeTests(PostgresFixture pg)
 
         Assert.Contains("找不到 MCP Server：x.dll", html);
     }
+
+    [Fact]
+    public async Task Home_ShowsWhenLastUpdateFailedButOldVersionIsStillUsed()
+    {
+        using var app = await StartAsync();
+        var client = app.CreateClient();
+        Task<HttpResponseMessage> UploadAsync(byte[] bytes) =>
+            client.PostAsync("/api/documents", new MultipartFormDataContent { { new ByteArrayContent(bytes), "file", "a.md" } });
+        await UploadAsync("舊版"u8.ToArray());
+        app.Embedder.FailNext = true;
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await UploadAsync("新版"u8.ToArray())).StatusCode);
+
+        var html = System.Net.WebUtility.HtmlDecode(await (await client.GetAsync("/")).Content.ReadAsStringAsync());
+
+        Assert.Contains("就緒", html);
+        Assert.Contains("仍使用上一版", html);
+    }
 }

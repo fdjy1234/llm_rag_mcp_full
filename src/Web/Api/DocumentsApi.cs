@@ -15,7 +15,7 @@ public record ErrorDto(string Error);
 
 /// <summary>
 /// 文件與搜尋的 REST API。除了給 curl 使用，MCP Server 也是透過這組 API 讀取文件庫（示範「MCP 呼叫遠端 Web API」）。
-/// 這是本機示範用的應用，沒有做驗證；若要對外開放請先加上驗證。
+/// 跨站請求與選用的 X-Api-Key 檢查在 <see cref="Infrastructure.RequestProtection"/>；沒有使用者登入，不適合直接對外開放。
 /// </summary>
 public static class DocumentsApi
 {
@@ -34,7 +34,7 @@ public static class DocumentsApi
                 : TypedResults.NotFound());
 
         api.MapPost("/documents", UploadAsync)
-            .DisableAntiforgery()   // 給 curl / 程式呼叫，沒有表單 token
+            .DisableAntiforgery()   // 給 curl / 程式呼叫，沒有表單 token；跨站請求由 RequestProtection 依 Origin 擋下
             .WithMetadata(new RequestSizeLimitAttribute(RequestLimitBytes));
 
         api.MapDelete("/documents/{id:guid}", async Task<Results<NoContent, NotFound>> (Guid id, DocumentService docs) =>

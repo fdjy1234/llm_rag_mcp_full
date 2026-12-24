@@ -41,6 +41,9 @@ if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Error", createScopeForErrors: true);
 }
+app.UseContentSecurityPolicy();
+app.UseCrossSiteProtection();
+app.UseDocumentsApiKey();
 // 只有網頁（非 /api）的 404 才轉到 not-found 頁面；API 要保持原本的狀態碼與方法
 app.UseWhen(ctx => !ctx.Request.Path.StartsWithSegments("/api"),
     branch => branch.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true));

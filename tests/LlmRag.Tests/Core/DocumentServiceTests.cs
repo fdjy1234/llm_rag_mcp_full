@@ -196,7 +196,7 @@ public class DocumentServiceTests(PostgresFixture pg)
     }
 
     [Fact]
-    public async Task Import_ChangedContentThenEmbedderFails_DoesNotKeepOldChunks()
+    public async Task Import_ChangedContentThenEmbedderFails_KeepsPreviousVersionSearchable()
     {
         var (service, embedder, factory) = await CreateAsync();
         await service.ImportAsync("a.md", Utf8("舊內容咖啡"));
@@ -205,9 +205,36 @@ public class DocumentServiceTests(PostgresFixture pg)
         var result = await service.ImportAsync("a.md", Utf8("新內容"));
 
         Assert.Equal(ImportOutcome.Failed, result.Outcome);
+        Assert.Contains("ollama down", result.Error);
         await using var db = factory.CreateDbContext();
-        Assert.Equal(0, await db.Chunks.CountAsync());   // 不留下新舊混合的半套資料
-        Assert.Equal("新內容", (await db.Documents.SingleAsync()).Content);
+        var doc = await db.Documents.Include(d => d.Chunks).SingleAsync();
+        Assert.Equal(DocumentStatus.Ready, doc.Status);
+        Assert.Equal("舊內容咖啡", doc.Content);
+        Assert.Equal(1, doc.ChunkCount);
+        Assert.Contains("舊內容咖啡", Assert.Single(doc.Chunks).Text);
+        Assert.Contains("ollama down", doc.Error);   // 使用者看得到這次更新沒有成功
+        var hit = Assert.Single(await new SearchService(factory, new FakeEmbedder()).SearchAsync("咖啡"));
+        Assert.Contains("舊內容咖啡", hit.Text);
+    }
+
+    [Theory]
+    [InlineData("新內容", ImportOutcome.Replaced)]
+    [InlineData("舊內容", ImportOutcome.Unchanged)]
+    public async Task Import_AfterFailedUpdate_ClearsError(string content, ImportOutcome expected)
+    {
+        var (service, embedder, factory) = await CreateAsync();
+        await service.ImportAsync("a.md", Utf8("舊內容"));
+        embedder.FailNext = true;
+        await service.ImportAsync("a.md", Utf8("新內容"));
+
+        var retry = await service.ImportAsync("a.md", Utf8(content));
+
+        Assert.Equal(expected, retry.Outcome);
+        await using var db = factory.CreateDbContext();
+        var doc = await db.Documents.Include(d => d.Chunks).SingleAsync();
+        Assert.Null(doc.Error);
+        Assert.Equal(content, doc.Content);
+        Assert.Single(doc.Chunks);
     }
 
     [Fact]

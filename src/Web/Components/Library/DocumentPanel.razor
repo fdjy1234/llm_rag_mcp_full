@@ -61,7 +61,7 @@
                         <div class="muted doc-meta">
                             @doc.ChunkCount 段 · @doc.CreatedAt.ToLocalTime().ToString("MM/dd HH:mm")
                         </div>
-                        @if (doc.Status == DocumentStatus.Failed)
+                        @if (doc.Status == DocumentStatus.Failed || doc.Error is not null)
                         {
                             <div class="doc-error">@(doc.Error ?? "處理失敗")</div>
                         }

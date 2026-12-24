@@ -16,7 +16,8 @@ public class ImportException(string message) : Exception(message);
 
 /// <summary>
 /// 文件匯入：驗證 → 切段 → embedding → 存入資料庫。
-/// 同檔名同內容不會重算；內容改變會取代舊段落；embedding 失敗會把文件標成 Failed 且不留半套段落。
+/// 同檔名同內容不會重算；內容改變時，新段落全部算好才一次換掉舊版，失敗就繼續使用舊版（原因記在 Error）。
+/// 沒有舊版可用時，失敗的文件會標成 Failed 且不留半套段落。
 /// </summary>
 public class DocumentService(IDbContextFactory<AppDbContext> dbFactory, IEmbeddingGenerator<string, Embedding<float>> embedder)
 {
@@ -51,46 +52,66 @@ public class DocumentService(IDbContextFactory<AppDbContext> dbFactory, IEmbeddi
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var doc = await db.Documents.FirstOrDefaultAsync(d => d.FileName == name, ct);
 
-        if (doc is { Status: DocumentStatus.Ready } && doc.ContentHash == hash)
+        // 已有可用的舊版：在新版完全準備好之前都不動它，搜尋可以繼續使用
+        var hasUsableVersion = doc is { Status: DocumentStatus.Ready };
+        if (hasUsableVersion && doc!.ContentHash == hash)
+        {
+            doc.Error = null;   // 可能留有上次更新失敗的訊息
+            await db.SaveChangesAsync(ct);
             return new ImportResult(doc.Id, ImportOutcome.Unchanged, doc.ChunkCount);
+        }
 
-        // 第一步：先把文件存成「處理中」，並清掉舊段落（讓畫面立刻看得到它）
+        // 第一步：沒有舊版可用時，先把文件存成「處理中」（讓畫面立刻看得到它）
         var isNew = doc is null;
         if (doc is null)
         {
             doc = new Document { FileName = name };
             db.Documents.Add(doc);
         }
-        else
+        if (!hasUsableVersion)
         {
-            await db.Chunks.Where(c => c.DocumentId == doc.Id).ExecuteDeleteAsync(ct);
+            doc.ContentHash = hash;
+            doc.Content = content;
+            doc.Status = DocumentStatus.Processing;
+            doc.Error = null;
+            doc.ChunkCount = 0;
+            await db.SaveChangesAsync(ct);
         }
-        doc.ContentHash = hash;
-        doc.Content = content;
-        doc.Status = DocumentStatus.Processing;
-        doc.Error = null;
-        doc.ChunkCount = 0;
-        await db.SaveChangesAsync(ct);
 
-        // 第二、三步：切段 + embedding，再一次寫入所有段落並標成 Ready。
-        // 任何失敗（含呼叫端取消、寫入資料庫失敗）都要把文件標成 Failed，不能停在「處理中」。
+        // 第二、三步：切段 + embedding，再用同一個交易刪掉舊段落、寫入新段落並標成 Ready。
+        // 任何失敗（含呼叫端取消、寫入資料庫失敗）都要記下原因，不能停在「處理中」。
         try
         {
             var chunks = await EmbedAsync(doc.Id, Chunk(name, content), ct);
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            await db.Chunks.Where(c => c.DocumentId == doc.Id).ExecuteDeleteAsync(ct);
             db.Chunks.AddRange(chunks);
+            doc.ContentHash = hash;
+            doc.Content = content;
             doc.ChunkCount = chunks.Count;
             doc.Status = DocumentStatus.Ready;
+            doc.Error = null;
             await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
             return new ImportResult(doc.Id, isNew ? ImportOutcome.Created : ImportOutcome.Replaced, chunks.Count);
         }
         catch (Exception ex)
         {
             var message = ex is OperationCanceledException ? "處理被中斷，請重新上傳。" : ex.Message;
             db.ChangeTracker.Clear();
-            await db.Documents.Where(d => d.Id == doc.Id).ExecuteUpdateAsync(s => s
-                .SetProperty(d => d.Status, DocumentStatus.Failed)
-                .SetProperty(d => d.Error, message)
-                .SetProperty(d => d.ChunkCount, 0), CancellationToken.None);
+            var failed = db.Documents.Where(d => d.Id == doc.Id);
+            if (hasUsableVersion)
+            {
+                message = $"更新失敗，仍使用上一版：{message}";
+                await failed.ExecuteUpdateAsync(s => s.SetProperty(d => d.Error, message), CancellationToken.None);
+            }
+            else
+            {
+                await failed.ExecuteUpdateAsync(s => s
+                    .SetProperty(d => d.Status, DocumentStatus.Failed)
+                    .SetProperty(d => d.Error, message)
+                    .SetProperty(d => d.ChunkCount, 0), CancellationToken.None);
+            }
             if (ex is OperationCanceledException) throw;
             return new ImportResult(doc.Id, ImportOutcome.Failed, 0, message);
         }

@@ -1,4 +1,5 @@
 using Markdig;
+using Markdig.Extensions.GenericAttributes;
 using Markdig.Syntax;
 using Markdig.Syntax.Inlines;
 
@@ -6,7 +7,7 @@ namespace LlmRag.Web.Components.Shared;
 
 /// <summary>
 /// Markdown → HTML，但先把危險的東西中和掉：
-/// 原始 HTML 一律當文字；javascript:/data: 等連結換成 #；圖片不載入（避免把對話內容編進圖片網址偷偷送出去）。
+/// 原始 HTML 與 {屬性} 語法一律當文字；javascript:/data: 等連結換成 #；圖片不載入（避免把對話內容編進圖片網址偷偷送出去）。
 /// </summary>
 public static class SafeMarkdown
 {
@@ -20,6 +21,7 @@ public static class SafeMarkdown
     private static MarkdownPipeline CreatePipeline()
     {
         var builder = new MarkdownPipelineBuilder().UseAdvancedExtensions().DisableHtml();
+        builder.Extensions.TryRemove<GenericAttributesExtension>();   // {onclick=…} 語法可加任意屬性，等於能執行腳本
         builder.DocumentProcessed += document =>
         {
             foreach (var auto in document.Descendants<AutolinkInline>())

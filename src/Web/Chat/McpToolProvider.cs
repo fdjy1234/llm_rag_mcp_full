@@ -1,3 +1,4 @@
+using LlmRag.Web.Infrastructure;
 using Microsoft.Extensions.AI;
 using ModelContextProtocol.Client;
 
@@ -106,7 +107,7 @@ public sealed class McpToolProvider(IConfiguration config, ILogger<McpToolProvid
         {
             ["DOCUMENTS_API_URL"] = config["McpServer:DocumentsApiUrl"] ?? "http://localhost:8080",
         };
-        if (config["McpServer:DocumentsApiKey"] is { Length: > 0 } key) env["DOCUMENTS_API_KEY"] = key;
+        if (RequestProtection.DocumentsApiKey(config) is { } key) env["DOCUMENTS_API_KEY"] = key;
         return env;
     }
 }

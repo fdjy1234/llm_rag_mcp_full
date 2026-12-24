@@ -70,7 +70,7 @@ docker compose up --build
    - 「知識庫裡有哪些文件？」→ 呼叫 MCP 的 `list_documents`
    - 「台中現在天氣如何？」→ 呼叫 MCP 的 `get_weather`
 3. 工具呼叫會以可展開的卡片顯示（參數與結果），回答下方可展開「引用來源」。
-4. 同名文件再上傳：內容相同會略過，內容不同會取代舊版。
+4. 同名文件再上傳：內容相同會略過，內容不同會取代舊版。新版處理完成前搜尋仍使用舊版；處理失敗（例如 Ollama 沒開）會保留舊版並顯示原因。
 
 也可以用 API 上傳：
 
@@ -100,7 +100,10 @@ curl.exe -F "file=@docs/sample/退貨與退款政策.md" http://localhost:8080/a
 | DELETE | `/api/documents/{id}` | 刪除 |
 | GET | `/api/search?q=&topK=` | 搜尋 |
 
-> 這個範例的 API **沒有身分驗證**，只適合在自己的電腦上跑，所以 compose 只把 8080 開放給本機（`127.0.0.1`）。要讓別台機器連線前請先加上驗證；`DOCUMENTS_API_KEY` 目前只是 MCP 呼叫時「送出」的標頭，Web API 並不會檢查它。
+> 這個範例**沒有使用者登入**，只適合在自己的電腦上跑，所以 compose 只把 8080 開放給本機（`127.0.0.1`）。
+>
+> - 其他網站經由瀏覽器送來的請求會被拒絕（403），`Host` 不是本機名稱的請求也會被拒絕（400）。
+> - 設定 `DOCUMENTS_API_KEY` 後，`/api` 必須帶 `X-Api-Key` 標頭，否則回 401；MCP Server 會自動帶上同一把金鑰。**網頁介面不受這把金鑰保護**，要讓別台機器連線前仍須先加上登入。
 
 ## 設定
 
@@ -114,7 +117,8 @@ curl.exe -F "file=@docs/sample/退貨與退款政策.md" http://localhost:8080/a
 | `Ollama__EmbeddingModel` | `bge-m3` | 向量模型（1024 維；換模型要重建資料庫） |
 | `McpServer__Dll` | 自動推算 | MCP Server 的 dll 路徑（compose 內為 `/app/mcp/LlmRag.McpServer.dll`） |
 | `McpServer__DocumentsApiUrl` | `http://localhost:8080` | MCP 要呼叫的文件 API 位址 |
-| `DOCUMENTS_API_KEY` | 空 | 選用；MCP 呼叫文件 API 時帶的 `X-Api-Key`（Web API 本身不驗證，僅預留給之後加驗證） |
+| `DOCUMENTS_API_KEY` | 空 | 選用；設定後 `/api` 會檢查 `X-Api-Key`，MCP 呼叫時也會帶上它（`McpServer__DocumentsApiKey` 效果相同且優先） |
+| `AllowedHosts` | `localhost;127.0.0.1;[::1]` | 允許的 `Host` 名稱，以分號分隔；用其他網域名稱開啟時要加進來 |
 | `WEATHER_API_URL` / `GEOCODING_API_URL` | Open-Meteo | 天氣與地理編碼 API |
 | `REMOTE_API_TIMEOUT_SECONDS` | `10` | 遠端 API 逾時秒數 |
 
