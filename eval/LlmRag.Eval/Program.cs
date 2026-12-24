@@ -15,6 +15,8 @@ namespace LlmRag.Eval;
 //   dotnet run --project eval/LlmRag.Eval -- --answers 7    另外抽 7 題評估回答（每題約 30–50 秒，偶爾數分鐘）
 //   dotnet run --project eval/LlmRag.Eval -- --answers 69   全部題目
 //   dotnet run --project eval/LlmRag.Eval -- --ids q06,q12  只評估指定題目的回答
+//   dotnet run --project eval/LlmRag.Eval -- --advice       用核保理賠題庫評估案件建議
+//   dotnet run --project eval/LlmRag.Eval -- --compare 舊.json 新.json   比較兩次 --advice 的結果
 //   --out <資料夾>  結果位置（預設 eval/results）
 internal static class EvalProgram
 {
@@ -28,7 +30,8 @@ internal static class EvalProgram
         Console.OutputEncoding = Encoding.UTF8;
         var config = new ConfigurationBuilder().AddEnvironmentVariables().Build();
         var embeddingModel = config["Ollama:EmbeddingModel"] ?? "bge-m3";
-        var chatModel = config["Ollama:ChatModel"] ?? "qwen3:30b-a3b";
+        if (Array.IndexOf(args, "--compare") is var compare and >= 0) return Compare(args.Skip(compare + 1).Take(2).ToArray());
+        var llm = LlmSettings.From(config);
         var output = Directory.CreateDirectory(Option(args, "--out") ?? Path.Combine("eval", "results")).FullName;
         var answerCount = 0;
         if (Option(args, "--answers") is { } value && (!int.TryParse(value, out answerCount) || answerCount < 0))
@@ -42,8 +45,13 @@ internal static class EvalProgram
         var factory = new DbFactory(new DbContextOptionsBuilder<AppDbContext>().UseLlmRagPostgres(postgres.GetConnectionString()).Options);
         await using (var db = factory.CreateDbContext()) await DatabaseMigrator.MigrateAsync(db);
 
-        var embedder = OllamaClients.Create(config, embeddingModel);
+        var embedder = ModelClients.CreateEmbedder(config);
         var documents = new DocumentService(factory, embedder);
+        if (Array.IndexOf(args, "--advice") >= 0)
+        {
+            await AdviceEval.RunAsync(factory, documents, embedder, ModelClients.CreateChat(llm), Option(args, "--ids"), output);
+            return 0;
+        }
         var chunkCount = 0;
         var files = Directory.GetFiles(Dataset.CorpusDirectory);
         foreach (var file in files)
@@ -67,7 +75,7 @@ internal static class EvalProgram
         if (selected.Count == 0) return 0;
 
         var store = new ConversationStore(factory);
-        var chat = new ChatService(OllamaClients.Create(config, chatModel), store, search, new NoMcpTools());
+        var chat = new ChatService(ModelClients.CreateChat(llm), store, search, new NoMcpTools());
         var results = new List<AnswerResult>();
         foreach (var question in selected)
         {
@@ -77,9 +85,20 @@ internal static class EvalProgram
             // 每題都存檔：中途停止也保留已完成的結果
             await File.WriteAllTextAsync(Path.Combine(output, "answers.json"),
                 JsonSerializer.Serialize(results, new JsonSerializerOptions(ChatJson.Options) { WriteIndented = true }));
-            await File.WriteAllTextAsync(Path.Combine(output, "answers.md"), Report.Answers(results, chatModel));
+            await File.WriteAllTextAsync(Path.Combine(output, "answers.md"), Report.Answers(results, llm.Model));
         }
-        Console.WriteLine(Report.Answers(results, chatModel));
+        Console.WriteLine(Report.Answers(results, llm.Model));
+        return 0;
+    }
+
+    private static int Compare(string[] files)
+    {
+        if (files.Length != 2 || !files.All(File.Exists))
+        {
+            Console.Error.WriteLine("--compare 後面要接兩個 --advice 產生的 json 檔：舊的、新的。");
+            return 1;
+        }
+        Console.WriteLine(AdviceReport.Compare(AdviceEval.Read(files[0]), AdviceEval.Read(files[1])));
         return 0;
     }
 

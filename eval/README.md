@@ -20,7 +20,34 @@ dotnet run --project eval/LlmRag.Eval -- --ids q06,q12
 結果寫到 `eval/results/`（不進版控）：`retrieval.md`、`answers.md`，以及含完整回答的 `answers.json`。
 換模型用環境變數 `Ollama__ChatModel`、`Ollama__EmbeddingModel`。
 
+## 換模型前後的比較（案件建議）
+
+`advice-cases.json` 有 20 件虛構的核保理賠案件，走產品真正的流程（同樣的條款選版、檢索、提示詞與檢查）。
+
+```powershell
+# 目前的模型
+dotnet run --project eval/LlmRag.Eval -- --advice --out eval/results/old
+
+# 新模型：設定和正式環境相同（見主 README「更換聊天模型」）
+$env:Llm__Provider="openai"; $env:Llm__Url="https://…/v1"; $env:Llm__Model="…"; $env:Llm__ApiKey="…"
+dotnet run --project eval/LlmRag.Eval -- --advice --out eval/results/new
+
+# 比較
+dotnet run --project eval/LlmRag.Eval -- --compare eval/results/old/advice.json eval/results/new/advice.json
+```
+
+| 指標 | 意思 |
+|---|---|
+| 結論可接受 | 結論在這件案件允許的範圍內 |
+| 引用到關鍵條文 | 理由真的引用了決定結論的那一條，不只是結論碰巧正確。把所有條文都列上的模型也會通過，請一併看 `advice.json` 的理由 |
+| 提到必要事實 | 例如自負額、缺少的文件 |
+| 嚴重錯誤 | 會造成實際損害的結論，例如不該賠卻建議賠付、應送總公司卻建議承保 |
+
+**建議的更換標準**：沒有「新模型才有的嚴重錯誤」，而且三項都通過的比例不低於舊模型。模型輸出有隨機性，新舊各跑兩次以上再決定。
+題庫是虛構的，**上線前請核保理賠人員加入真實案例，並先去識別化**：本專案是公開的，含真實案件的題庫不要提交進版本庫。
+
 ## 指標
+
 
 | 指標 | 意思 |
 |---|---|

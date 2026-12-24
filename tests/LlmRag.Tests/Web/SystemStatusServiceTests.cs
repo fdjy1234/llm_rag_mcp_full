@@ -26,7 +26,7 @@ public class SystemStatusServiceTests
     [Fact]
     public async Task Status_AllModelsInstalled_ReportsUpWithNothingMissing()
     {
-        var service = new SystemStatusService(Config(), new FakeMcpToolProvider(), Tags("qwen3:30b-a3b", "bge-m3:latest"));
+        var service = new SystemStatusService(Config(), LlmSettings.From(Config()), new FakeMcpToolProvider(), Tags("qwen3:30b-a3b", "bge-m3:latest"));
 
         var status = await service.CheckAsync();
 
@@ -38,7 +38,7 @@ public class SystemStatusServiceTests
     [Fact]
     public async Task Status_ModelsMissing_ListsThemWithPullHint()
     {
-        var service = new SystemStatusService(Config(), new FakeMcpToolProvider(), Tags("llama3:8b"));
+        var service = new SystemStatusService(Config(), LlmSettings.From(Config()), new FakeMcpToolProvider(), Tags("llama3:8b"));
 
         var status = await service.CheckAsync();
 
@@ -49,7 +49,7 @@ public class SystemStatusServiceTests
     [Fact]
     public async Task Status_ModelWithoutTagMatchesAnyInstalledTag()
     {
-        var service = new SystemStatusService(Config(), new FakeMcpToolProvider(), Tags("qwen3:30b-a3b", "bge-m3:567m"));
+        var service = new SystemStatusService(Config(), LlmSettings.From(Config()), new FakeMcpToolProvider(), Tags("qwen3:30b-a3b", "bge-m3:567m"));
 
         Assert.Empty((await service.CheckAsync()).MissingModels);
     }
@@ -57,7 +57,7 @@ public class SystemStatusServiceTests
     [Fact]
     public async Task Status_OllamaUnreachable_ReportsDownWithError()
     {
-        var service = new SystemStatusService(Config("http://127.0.0.1:1"), new FakeMcpToolProvider());
+        var service = new SystemStatusService(Config("http://127.0.0.1:1"), LlmSettings.From(Config("http://127.0.0.1:1")), new FakeMcpToolProvider());
 
         var status = await service.CheckAsync();
 
@@ -68,7 +68,7 @@ public class SystemStatusServiceTests
     [Fact]
     public async Task Status_OllamaReturnsError_ReportsDown()
     {
-        var service = new SystemStatusService(Config(), new FakeMcpToolProvider(),
+        var service = new SystemStatusService(Config(), LlmSettings.From(Config()), new FakeMcpToolProvider(),
             new StubHandler(_ => FakeHttpFactory.Status(HttpStatusCode.InternalServerError)));
 
         var status = await service.CheckAsync();
@@ -81,8 +81,8 @@ public class SystemStatusServiceTests
     public async Task Status_CountsMcpTools_AndReportsMcpError()
     {
         var tools = new AITool[] { AIFunctionFactory.Create(() => "x", "a"), AIFunctionFactory.Create(() => "y", "b") };
-        var ok = await new SystemStatusService(Config(), new FakeMcpToolProvider(tools), Tags()).CheckAsync();
-        var bad = await new SystemStatusService(Config(), new FakeMcpToolProvider([], lastError: "找不到 MCP Server"), Tags()).CheckAsync();
+        var ok = await new SystemStatusService(Config(), LlmSettings.From(Config()), new FakeMcpToolProvider(tools), Tags()).CheckAsync();
+        var bad = await new SystemStatusService(Config(), LlmSettings.From(Config()), new FakeMcpToolProvider([], lastError: "找不到 MCP Server"), Tags()).CheckAsync();
 
         Assert.Equal(2, ok.McpToolCount);
         Assert.Null(ok.McpError);

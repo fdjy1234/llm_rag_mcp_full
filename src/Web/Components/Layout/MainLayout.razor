@@ -1,6 +1,7 @@
 ﻿@inherits LayoutComponentBase
 @implements IDisposable
 @inject SystemStatusService StatusService
+@inject LlmSettings Llm
 @inject IJSRuntime JS
 
 <MudThemeProvider @ref="_themeProvider" Theme="AppTheme.Theme" IsDarkMode="_dark" />
@@ -11,7 +12,7 @@
 <MudLayout>
     <MudAppBar Elevation="0" Class="app-bar">
         <MudIcon Icon="@Icons.Material.Outlined.AutoAwesome" Color="Color.Primary" Class="mr-2" />
-        <MudText Typo="Typo.h6" Class="app-title">本機 AI 知識助理</MudText>
+        <MudText Typo="Typo.h6" Class="app-title">@(Llm.IsOllama ? "本機 AI 知識助理" : "AI 知識助理")</MudText>
         <MudText Typo="Typo.caption" Class="app-subtitle">Ollama · RAG · MCP</MudText>
         <MudSpacer />
 
@@ -28,6 +29,15 @@
                         Ollama
                     </MudChip>
                 </MudTooltip>
+                @if (!Llm.IsOllama)
+                {
+                    <MudTooltip Text="@LlmTooltip">
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@(_status.LlmError is null ? Color.Info : Color.Error)" OnClick="RefreshStatusAsync"
+                                 Icon="@(_status.LlmError is null ? Icons.Material.Outlined.CloudUpload : Icons.Material.Filled.ErrorOutline)">
+                            外部模型<span class="chip-extra"> · @Llm.Model</span>
+                        </MudChip>
+                    </MudTooltip>
+                }
                 <MudTooltip Text="@McpTooltip">
                     <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@McpColor" OnClick="RefreshStatusAsync"
                              Icon="@(_status.McpError is null ? Icons.Material.Filled.CheckCircle : Icons.Material.Filled.ErrorOutline)">
@@ -141,6 +151,9 @@
         { MissingModels.Count: > 0 } s => "缺少模型，請執行：" + string.Join("；", s.MissingModels.Select(m => $"ollama pull {m}")),
         _ => "Ollama 正常（點擊重新檢查）",
     };
+
+    private string LlmTooltip => _status?.LlmError is { } error ? $"聊天模型暫時不可用：{error}（點擊重新檢查）"
+        : $"對話、查到的文件段落與案件內容會送到 {Llm.Url.Host}（點擊重新檢查）";
 
     private Color McpColor => _status is null ? Color.Default : _status.McpError is null ? Color.Success : Color.Warning;
 

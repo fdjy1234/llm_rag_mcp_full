@@ -453,3 +453,9 @@ h1:focus { outline: none; }   /* 換頁時由程式移到標題的焦點，不�
 .event .muted { overflow-wrap: anywhere; }
 .account-menu { display: grid; gap: 12px; padding: 8px 16px; min-width: 160px; }
 .account-menu a { color: inherit; }
+/* 手機上晶片最多三個，收起標題文字、留下圖示，帳號選單才不會被擠出畫面 */
+@media (max-width: 600px) {
+    .app-bar .app-title { display: none; }
+    .app-bar .status-chips .mud-chip { margin: 0 2px; padding: 0 6px; }
+    .app-bar .mud-icon-button { padding: 8px; }
+}

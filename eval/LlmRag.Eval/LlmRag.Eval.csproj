@@ -9,6 +9,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Validation" Version="10.0.16" />
     <PackageReference Include="Testcontainers.PostgreSql" Version="4.17.0" />
   </ItemGroup>
 
@@ -19,6 +20,7 @@
 
   <ItemGroup>
     <Content Include="..\corpus\**" LinkBase="corpus" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\advice-cases.json" Link="advice-cases.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\questions.json" Link="questions.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
