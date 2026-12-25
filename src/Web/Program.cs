@@ -38,6 +38,7 @@ builder.Services.AddScoped<SearchService>();
 builder.Services.AddScoped<ClauseService>();
 builder.Services.AddCaseSource();
 builder.Services.AddScoped<AdviceService>();
+builder.Services.AddScoped<AdviceStatsService>();
 builder.Services.AddSingleton<ImportQueue>();
 builder.Services.AddHostedService<ImportWorker>();
 builder.Services.AddSingleton<ConversationStore>();

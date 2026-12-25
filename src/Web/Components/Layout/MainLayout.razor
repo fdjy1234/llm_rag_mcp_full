@@ -67,7 +67,7 @@
             <NavLink href="" Match="NavLinkMatch.All">知識助理</NavLink>
             <AuthorizeView Roles="@RoleSets.Cases"><NavLink href="cases">案件建議</NavLink></AuthorizeView>
             <NavLink href="clauses">條款</NavLink>
-            <AuthorizeView Roles="@RoleSets.Audit"><NavLink href="audit">查核紀錄</NavLink></AuthorizeView>
+            <AuthorizeView Roles="@RoleSets.Audit"><NavLink href="audit">查核紀錄</NavLink><NavLink href="stats">成效統計</NavLink></AuthorizeView>
             <AuthorizeView Roles="@RoleSets.Events"><NavLink href="events">系統事件</NavLink></AuthorizeView>
             <AuthorizeView Roles="@RoleSets.Admin"><NavLink href="accounts">帳號</NavLink></AuthorizeView>
         </nav>

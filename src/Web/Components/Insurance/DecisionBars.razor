@@ -1,0 +1,39 @@
+@* 每一列同時有長條與數字，不只靠顏色辨識。長條是已有決定的比例，沒有決定的不畫 *@
+<section class="stat-group">
+    <h2>@Title</h2>
+    @if (Hint is not null) { <p class="muted">@Hint</p> }
+    <ul class="stat-rows">
+        @foreach (var g in Groups)
+        {
+            var c = g.Counts;
+            <li @key="g.Name">
+                <div class="stat-head">
+                    <strong>@g.Name</strong>
+                    <span>@(c.AcceptRate is { } rate ? $"採納率 {rate * 100:0}%" : "還沒有決定")@(c.Decided is > 0 and < Few ? "，筆數太少，僅供參考" : "")</span>
+                </div>
+                <div class="stat-bar" aria-hidden="true">
+                    @foreach (var (label, css, count) in Parts(c).Where(p => p.Count > 0))
+                    {
+                        <span class="@css" style="flex-grow:@count" title="@($"{label} {count} 筆")"></span>
+                    }
+                </div>
+                <div class="stat-legend">
+                    @foreach (var (label, css, count) in Parts(c)) { <span><i class="@css" aria-hidden="true"></i>@label @count</span> }
+                    <span class="muted">尚未決定 @c.Undecided</span>
+                    @if (c.Failed > 0) { <span class="muted">產生失敗 @c.Failed</span> }
+                </div>
+            </li>
+        }
+    </ul>
+</section>
+
+@code {
+    private const int Few = 10;
+
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public string? Hint { get; set; }
+    [Parameter, EditorRequired] public IReadOnlyList<AdviceGroup> Groups { get; set; } = [];
+
+    private static (string Label, string Css, int Count)[] Parts(AdviceCounts c) =>
+        [("採納", "is-accepted", c.Accepted), ("修改後採納", "is-modified", c.Modified), ("不採納", "is-rejected", c.Rejected)];
+}
