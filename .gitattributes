@@ -1,0 +1,2 @@
+# 在容器裡執行，Windows 上取出時也必須是 LF
+*.sh text eol=lf

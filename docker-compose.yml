@@ -43,5 +43,31 @@ services:
       DOCUMENTS_API_KEY: ${DOCUMENTS_API_KEY:-}   # 從外部程式呼叫 /api 時才需要；沒設定就自動產生
     restart: unless-stopped
 
+  # 每天備份並試還原；用法見 README「備份與還原」
+  backup:
+    image: pgvector/pgvector:pg17   # 和 db 相同，備份工具的版本才會一致
+    depends_on:
+      db:
+        condition: service_healthy
+    entrypoint: ["bash", "/backup.sh"]
+    command: ["daily"]
+    environment:
+      PGHOST: db
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      PGDATABASE: llmrag
+      TZ: ${BACKUP_TZ:-Asia/Taipei}
+      BACKUP_TIME: ${BACKUP_TIME:-02:00}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-30}
+    volumes:
+      - ./deploy/backup.sh:/backup.sh:ro
+      - ${BACKUP_DIR:-./backups}:/backups   # 建議改到另一顆磁碟或網路磁碟
+    healthcheck:   # 該做的備份沒完成時，docker compose ps 會顯示 unhealthy
+      test: ["CMD", "bash", "/backup.sh", "healthy"]
+      interval: 5m
+      start_period: 5m
+      retries: 6
+    restart: unless-stopped
+
 volumes:
   pgdata:
