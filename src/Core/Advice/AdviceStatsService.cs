@@ -1,3 +1,4 @@
+using LlmRag.Core.Cases;
 using LlmRag.Core.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -20,7 +21,7 @@ public record AdviceObjection(Guid AdviceId, string CaseNo, string Conclusion, A
 public record PendingAdvice(Guid AdviceId, string CaseNo, string Line, string Conclusion, DateTime CreatedAt);
 
 public record AdviceStats(
-    AdviceCounts Overall, IReadOnlyList<AdviceGroup> ByLine, IReadOnlyList<AdviceGroup> ByConclusion, IReadOnlyList<AdviceGroup> ByModel,
+    AdviceCounts Overall, IReadOnlyList<AdviceGroup> ByKind, IReadOnlyList<AdviceGroup> ByLine, IReadOnlyList<AdviceGroup> ByConclusion, IReadOnlyList<AdviceGroup> ByModel,
     IReadOnlyList<AdviceObjection> Objections, IReadOnlyList<PendingAdvice> Pending, int PendingCount);
 
 /// <summary>從查核紀錄統計建議被採納的情形。只讀，不寫入任何資料。</summary>
@@ -39,17 +40,18 @@ public class AdviceStatsService(IDbContextFactory<AppDbContext> dbFactory)
         // 只取統計要用的欄位：每筆紀錄的案件與提示詞全文很大
         var rows = (await query.Select(a => new
         {
-            a.Id, a.CaseNo, a.Line, a.Conclusion, a.ModelName, a.PromptVersion, a.Status,
+            a.Id, a.CaseNo, a.CaseKind, a.Line, a.Conclusion, a.ModelName, a.PromptVersion, a.Status,
             Decision = a.Decisions.OrderByDescending(d => d.CreatedAt).ThenByDescending(d => d.Id).Select(d => new { d.Kind, d.Reason, d.CreatedAt }).FirstOrDefault(),
         }).ToListAsync(ct))
-            .Select(a => new Row(a.Id, a.CaseNo, a.Line, a.Conclusion, $"{a.ModelName}（提示詞 {a.PromptVersion}）", a.Status, a.Decision?.Kind, a.Decision?.Reason ?? "", a.Decision?.CreatedAt ?? default))
+            .Select(a => new Row(a.Id, a.CaseNo, Enum.Parse<CaseKind>(a.CaseKind).Label(), a.Line, a.Conclusion, $"{a.ModelName}（提示詞 {a.PromptVersion}）", a.Status, a.Decision?.Kind, a.Decision?.Reason ?? "", a.Decision?.CreatedAt ?? default))
             .ToList();
 
         // 重新產生過的案件只看最新一筆成功的建議
         var pending = db.AdviceRecords.AsNoTracking().LatestPerCase().Where(a => !a.Decisions.Any());
 
-        return new AdviceStats(Count(rows), Group(rows, r => r.Line),
-            Group(rows.Where(r => r.Status == AdviceStatus.Completed), r => r.Conclusion), Group(rows, r => r.Model),
+        // 核保與理賠可能有相同的險種或結論（例如資料不足），不能加在一起
+        return new AdviceStats(Count(rows), Group(rows, r => r.Kind), Group(rows, r => $"{r.Kind} · {r.Line}"),
+            Group(rows.Where(r => r.Status == AdviceStatus.Completed), r => $"{r.Kind} · {r.Conclusion}"), Group(rows, r => r.Model),
             rows.Where(r => r.Decision is AdviceDecisionKind.Modified or AdviceDecisionKind.Rejected).OrderByDescending(r => r.DecidedAt).Take(ListLimit)
                 .Select(r => new AdviceObjection(r.Id, r.CaseNo, r.Conclusion, r.Decision!.Value, r.Reason, r.DecidedAt)).ToList(),
             await pending.OrderBy(a => a.CreatedAt).ThenBy(a => a.Id).Take(ListLimit)
@@ -67,5 +69,5 @@ public class AdviceStatsService(IDbContextFactory<AppDbContext> dbFactory)
             rows.Count(r => r.Status == AdviceStatus.Completed && r.Decision is null), rows.Count(r => r.Status == AdviceStatus.Failed));
     }
 
-    private record Row(Guid Id, string CaseNo, string Line, string Conclusion, string Model, AdviceStatus Status, AdviceDecisionKind? Decision, string Reason, DateTime DecidedAt);
+    private record Row(Guid Id, string CaseNo, string Kind, string Line, string Conclusion, string Model, AdviceStatus Status, AdviceDecisionKind? Decision, string Reason, DateTime DecidedAt);
 }
