@@ -1,5 +1,4 @@
 using System.Runtime.CompilerServices;
-using LlmRag.Web.Chat;
 using Microsoft.Extensions.AI;
 
 namespace LlmRag.Tests.Web;
@@ -40,11 +39,4 @@ public sealed class ScriptedChatClient(Func<IList<ChatMessage>, ChatOptions?, in
     /// <summary>目前這一輪對話裡，是否已經有工具執行結果（代表模型該給最終答案了）。</summary>
     public static bool HasToolResult(IList<ChatMessage> messages) =>
         messages.Any(m => m.Contents.OfType<FunctionResultContent>().Any());
-}
-
-public sealed class FakeMcpToolProvider(IReadOnlyList<AITool>? tools = null, string? lastError = null) : IMcpToolProvider
-{
-    public string? LastError { get; } = lastError;
-    public Task<IReadOnlyList<AITool>> GetToolsAsync(CancellationToken ct = default) => Task.FromResult(tools ?? []);
-    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }

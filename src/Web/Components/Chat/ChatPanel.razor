@@ -8,7 +8,7 @@
 
 <div class="panel-header">
     <div class="chat-heading">
-        <MudText Typo="Typo.h6" Class="panel-title">聊天</MudText>
+        <MudText Typo="Typo.h6" Class="panel-title">條款問答</MudText>
         <MudText Typo="Typo.caption" Class="muted ellipsis">@CurrentTitle</MudText>
     </div>
     <div class="chat-actions">
@@ -42,7 +42,7 @@
 @if (Status is { OllamaUp: false })
 {
     <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true" Class="banner">
-        連不到 Ollama（@Status.OllamaError）。請先啟動 Ollama，查詢知識庫與上傳文件都需要它。
+        連不到 Ollama（@Status.OllamaError）。請先啟動 Ollama，查詢條款與上傳文件都需要它。
     </MudAlert>
 }
 else if (Status is { MissingModels.Count: > 0 })
@@ -58,20 +58,14 @@ else if (Status is { MissingModels.Count: > 0 })
         聊天模型暫時不可用：@llmError。請系統管理員檢查模型設定。
     </MudAlert>
 }
-@if (Status is { McpError: not null })
-{
-    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" Class="banner">
-        MCP 工具暫時不可用（@Status.McpError），仍可使用知識庫搜尋回答問題。
-    </MudAlert>
-}
 
 <div class="chat-scroll" @ref="_scroller" role="log" aria-live="polite" aria-label="對話內容">
     @if (_messages.Count == 0)
     {
         <div class="welcome">
             <MudIcon Icon="@Icons.Material.Outlined.AutoAwesome" Size="Size.Large" Color="Color.Primary" />
-            <div class="welcome-title">想問什麼？</div>
-            <div class="muted welcome-text">我會先搜尋你上傳的文件再回答並標示來源，也可以透過 MCP 工具查天氣、看時間。</div>
+            <div class="welcome-title">想查什麼條文？</div>
+            <div class="muted welcome-text">搜尋今天有效的條款與作業文件後回答，並標示來源。要處理個案，請用「案件建議」，才會選用當時的條款並留下紀錄。</div>
             <div class="suggestions">
                 @foreach (var suggestion in Suggestions)
                 {
@@ -89,6 +83,7 @@ else if (Status is { MissingModels.Count: > 0 })
     }
 </div>
 
+<p class="muted chat-notice">這裡的內容不會遮蔽個資，請不要輸入客戶的姓名、電話等個人資料。</p>
 <div class="composer">
     <textarea @ref="_input" class="composer-input" rows="1" aria-label="訊息內容"
               placeholder="輸入問題（Enter 送出）" title="Enter 送出，Shift+Enter 換行"></textarea>
@@ -111,10 +106,10 @@ else if (Status is { MissingModels.Count: > 0 })
 @code {
     private static readonly string[] Suggestions =
     [
-        "知識庫裡有哪些文件？",
-        "幫我整理知識庫文件的重點",
-        "台北現在的天氣如何？",
-        "現在幾點？",
+        "汽車車體損失保險的自負額是多少？",
+        "申請車體損失理賠要附哪些文件？",
+        "哪些情形屬於火災保險的不保事項？",
+        "哪些案件要送總公司核定？",
     ];
 
     [CascadingParameter] public SystemStatus? Status { get; set; }

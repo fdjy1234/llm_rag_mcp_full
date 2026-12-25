@@ -62,7 +62,7 @@ public class DocumentService(IDbContextFactory<AppDbContext> dbFactory, IEmbeddi
             await using var db = await dbFactory.CreateDbContextAsync(ct);
             var doc = await db.Documents.FirstOrDefaultAsync(d => d.FileName == name, ct);
             if (doc?.ClauseId is not null)
-                throw new ImportException("這是條款版本的檔名，不能由知識庫覆蓋；請到「條款」頁新增版本。");
+                throw new ImportException("這是條款版本的檔名，不能從作業文件覆蓋；請到「條款」頁新增版本。");
             if (doc is { Status: DocumentStatus.Ready } && doc.ContentHash == hash)
             {
                 doc.Error = null;   // 可能留有上次更新失敗的訊息

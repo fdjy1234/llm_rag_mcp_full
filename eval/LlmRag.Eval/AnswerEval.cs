@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Text;
 using LlmRag.Core.Rag;
 using LlmRag.Web.Chat;
-using Microsoft.Extensions.AI;
 
 namespace LlmRag.Eval;
 
@@ -12,7 +11,7 @@ public record AnswerResult(
 
 public static class AnswerEval
 {
-    /// <summary>走產品真正的 ChatService（同樣的系統提示與工具迴圈），每題開新對話。不含 MCP 工具，只評估知識庫問答。</summary>
+    /// <summary>走產品真正的 ChatService（同樣的系統提示與工具迴圈），每題開新對話。</summary>
     public static async Task<AnswerResult> AskAsync(EvalQuestion q, ChatService chat, ConversationStore store)
     {
         var watch = Stopwatch.StartNew();
@@ -46,12 +45,4 @@ public static class AnswerEval
         questions.GroupBy(q => q.Kind)
             .SelectMany(g => g.Select((q, index) => (q, index)))
             .OrderBy(x => x.index).Take(count).Select(x => x.q).ToList();
-}
-
-/// <summary>評估時不啟動 MCP 子行程。</summary>
-public sealed class NoMcpTools : IMcpToolProvider
-{
-    public Task<IReadOnlyList<AITool>> GetToolsAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AITool>>([]);
-    public string? LastError => null;
-    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }

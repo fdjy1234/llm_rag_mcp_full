@@ -6,6 +6,7 @@ using LlmRag.Core.Cases;
 using LlmRag.Core.Cases.Simulated;
 using LlmRag.Core.Clauses;
 using LlmRag.Core.Data;
+using LlmRag.Core.Models;
 using LlmRag.Core.Rag;
 using LlmRag.Tests.Support;
 using LlmRag.Tests.Web;
@@ -31,7 +32,7 @@ public class AdviceServiceTests(PostgresFixture pg)
                 await docs.ProcessAsync((await clauses.QueueVersionAsync(c.Line, c.Name, c.Kind, c.EffectiveFrom, c.File, c.ReadBytes(), new Actor("條管"))).DocumentId);
         var model = new ScriptedChatClient((_, _, _) => reply is null ? throw new HttpRequestException("model down") : [ScriptedChatClient.Text(reply)]);
         var queries = new FakeEmbedder();
-        return new Rig(new AdviceService(factory, new SimulatedCaseSource(), new SearchService(factory, queries), model), docs, clauses, model, factory, queries);
+        return new Rig(new AdviceService(factory, new SimulatedCaseSource(), new SearchService(factory, queries), new ModelGateway(model)), docs, clauses, model, factory, queries);
     }
 
     private static AdviceResult Result(AdviceRecord r) => JsonSerializer.Deserialize<AdviceResult>(r.ResultJson!, JsonSerializerOptions.Web)!;
@@ -140,10 +141,10 @@ public class AdviceServiceTests(PostgresFixture pg)
     public async Task Generate_CancelledOrSearchDown_IsRecordedToo()
     {
         var rig = await CreateAsync();
-        var broken = new AdviceService(rig.Factory, new SimulatedCaseSource(), new SearchService(rig.Factory, new FakeEmbedder { FailNext = true }), rig.Model);
+        var broken = new AdviceService(rig.Factory, new SimulatedCaseSource(), new SearchService(rig.Factory, new FakeEmbedder { FailNext = true }), new ModelGateway(rig.Model));
         using var cts = new CancellationTokenSource();
         var cancelling = new ScriptedChatClient((_, _, _) => { cts.Cancel(); return [ScriptedChatClient.Text("{")]; });
-        var cancelled = new AdviceService(rig.Factory, new SimulatedCaseSource(), new SearchService(rig.Factory, new FakeEmbedder()), cancelling);
+        var cancelled = new AdviceService(rig.Factory, new SimulatedCaseSource(), new SearchService(rig.Factory, new FakeEmbedder()), new ModelGateway(cancelling));
 
         await broken.GenerateAsync("CLM-2026-0001", "", new Actor("王承辦"));
         await cancelled.GenerateAsync("CLM-2026-0001", "", new Actor("王承辦"), cts.Token);

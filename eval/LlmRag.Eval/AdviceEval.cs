@@ -5,6 +5,7 @@ using LlmRag.Core.Advice;
 using LlmRag.Core.Cases;
 using LlmRag.Core.Clauses;
 using LlmRag.Core.Data;
+using LlmRag.Core.Models;
 using LlmRag.Core.Rag;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
@@ -37,7 +38,7 @@ public static class AdviceEval
 
     /// <summary>走產品真正的 AdviceService：同樣的條款選版、檢索、提示詞與輸出檢查。</summary>
     public static async Task RunAsync(IDbContextFactory<AppDbContext> factory, DocumentService documents,
-        IEmbeddingGenerator<string, Embedding<float>> embedder, IChatClient chat, string? ids, string output)
+        IEmbeddingGenerator<string, Embedding<float>> embedder, ModelGateway models, string? ids, string output)
     {
         var actor = new Actor("評估");
         foreach (var id in await new ClauseService(factory, documents).QueueSamplesAsync(actor))
@@ -46,7 +47,7 @@ public static class AdviceEval
         var wanted = ids?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var cases = Load().Where(c => wanted is null || wanted.Contains(c.Id)).ToList();
         if (cases.Count == 0) throw new InvalidOperationException("沒有符合 --ids 的案件。");
-        var advice = new AdviceService(factory, new CaseList(cases), new SearchService(factory, embedder), chat);
+        var advice = new AdviceService(factory, new CaseList(cases), new SearchService(factory, embedder), models);
 
         var scores = new List<AdviceScore>();
         foreach (var c in cases)

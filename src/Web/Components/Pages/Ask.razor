@@ -1,0 +1,24 @@
+@page "/ask"
+
+<PageTitle>條款問答</PageTitle>
+
+@* 手機：頂端兩個頁籤，一次顯示一個面板；寬螢幕兩個都顯示 *@
+<div class="mobile-tabs" role="tablist" aria-label="切換畫面">
+    <button type="button" role="tab" aria-selected="@(_showChat ? "true" : "false")" class="@(_showChat ? "is-active" : "")"
+            @onclick="() => _showChat = true">問答</button>
+    <button type="button" role="tab" aria-selected="@(_showChat ? "false" : "true")" class="@(_showChat ? "" : "is-active")"
+            @onclick="() => _showChat = false">作業文件</button>
+</div>
+
+<div class="workspace">
+    <section class="panel panel-left @(_showChat ? "" : "is-active")" aria-label="作業文件">
+        <DocumentPanel />
+    </section>
+    <section class="panel panel-chat @(_showChat ? "is-active" : "")" aria-label="條款問答">
+        <ChatPanel />
+    </section>
+</div>
+
+@code {
+    private bool _showChat = true;
+}

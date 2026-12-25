@@ -1,13 +1,12 @@
 using System.Net.Http.Json;
 using System.Text.Json;
-using LlmRag.Web.Chat;
 
 namespace LlmRag.Web.Infrastructure;
 
-/// <summary>畫面上方狀態晶片用：Ollama 是否可連、必要模型是否已下載、MCP 工具有幾個。LlmError 只在使用外部聊天模型時才可能有值。</summary>
-public record SystemStatus(bool OllamaUp, IReadOnlyList<string> MissingModels, string? OllamaError, int McpToolCount, string? McpError, string? LlmError = null);
+/// <summary>畫面上方狀態晶片用：Ollama 是否可連、必要模型是否已下載。LlmError 只在使用外部聊天模型時才可能有值。</summary>
+public record SystemStatus(bool OllamaUp, IReadOnlyList<string> MissingModels, string? OllamaError, string? LlmError = null);
 
-public class SystemStatusService(IConfiguration config, LlmSettings llm, IMcpToolProvider mcp, HttpMessageHandler? handler = null)
+public class SystemStatusService(IConfiguration config, LlmSettings llm, HttpMessageHandler? handler = null)
 {
     private static readonly TimeSpan CheckTimeout = TimeSpan.FromSeconds(3);
 
@@ -15,8 +14,7 @@ public class SystemStatusService(IConfiguration config, LlmSettings llm, IMcpToo
     {
         var llmCheck = CheckLlmAsync(ct);
         var (up, missing, error) = await CheckOllamaAsync(ct);
-        var tools = await mcp.GetToolsAsync(ct);
-        return new SystemStatus(up, missing, error, tools.Count, mcp.LastError, await llmCheck);
+        return new SystemStatus(up, missing, error, await llmCheck);
     }
 
     private async Task<(bool Up, IReadOnlyList<string> Missing, string? Error)> CheckOllamaAsync(CancellationToken ct)

@@ -27,27 +27,10 @@ public class ChatMessageVm
 
 public static class ToolNames
 {
-    /// <summary>工具的中文顯示名稱；沒登記過的（例如日後新增的 MCP 工具）直接顯示原名。</summary>
+    /// <summary>工具的中文顯示名稱；沒登記過的（例如舊對話用過、已移除的工具）直接顯示原名。</summary>
     public static string Display(string name) => name switch
     {
-        "search_knowledge" => "搜尋知識庫",
-        "search_documents" => "搜尋文件（MCP）",
-        "list_documents" => "列出文件（MCP）",
-        "read_document" => "讀取文件（MCP）",
-        "get_weather" => "查詢天氣（MCP）",
-        "get_current_time" => "取得時間（MCP）",
+        "search_knowledge" => "搜尋條款與文件",
         _ => name,
-    };
-
-    /// <summary>工具背後實際呼叫的地方（讓人看得出 MCP Server 是透過遠端 Web API 取得資料）。</summary>
-    public static string? Backend(string name) => name switch
-    {
-        "search_knowledge" => "直接查詢資料庫（向量 + 關鍵字）",
-        "list_documents" => "GET /api/documents",
-        "read_document" => "GET /api/documents/{id}",
-        "search_documents" => "GET /api/search",
-        "get_weather" => "Open-Meteo 地理編碼 + 天氣 API",
-        "get_current_time" => "MCP Server 本機時鐘",
-        _ => null,
     };
 }

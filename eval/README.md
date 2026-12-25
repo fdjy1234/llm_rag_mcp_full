@@ -70,4 +70,4 @@ dotnet run --project eval/LlmRag.Eval -- --compare eval/results/old/advice.json 
 
 加題目後執行 `dotnet test --filter DatasetTests`，它會檢查每個依據都真的存在於某個切段。
 
-**限制**：語料只有 65 段，又是虛構文件，分數會比真實使用樂觀。評估不含 MCP 工具。要得到可靠的結論，請把你自己的文件與真實問題加進來。
+**限制**：語料只有 65 段，又是虛構文件，分數會比真實使用樂觀。要得到可靠的結論，請把你自己的文件與真實問題加進來。
