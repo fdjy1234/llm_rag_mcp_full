@@ -15,10 +15,15 @@ public sealed class FakeEmbedder : IEmbeddingGenerator<string, Embedding<float>>
     /// <summary>GenerateAsync 被呼叫的次數。</summary>
     public int CallCount { get; private set; }
 
+    /// <summary>收到過的所有文字。</summary>
+    public System.Collections.Concurrent.ConcurrentQueue<string> Seen { get; } = new();
+
     public Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(
         IEnumerable<string> values, EmbeddingGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         CallCount++;
+        values = values.ToList();
+        foreach (var v in values) Seen.Enqueue(v);
         if (FailNext)
         {
             FailNext = false;

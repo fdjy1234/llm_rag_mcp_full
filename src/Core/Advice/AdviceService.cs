@@ -28,6 +28,9 @@ public class AdviceService(IDbContextFactory<AppDbContext> dbFactory, ICaseSourc
         Encoder = JavaScriptEncoder.Create(UnicodeRanges.All),
     };
 
+    /// <summary>實際會送給模型的案件內容，讓人員在送出前確認沒有漏掉的個資。</summary>
+    public static string Preview(CaseFile file, string notes) => AdvicePrompt.Case(file, notes.Trim());
+
     /// <summary>無法開始（找不到案件、沒有適用的條款等）時丟出 AdviceException；開始之後的失敗記在回傳的紀錄裡。</summary>
     public async Task<AdviceRecord> GenerateAsync(string caseNo, string notes, Actor actor, CancellationToken ct = default)
     {

@@ -66,8 +66,17 @@
 
                 <section class="decision-form" aria-label="產生建議">
                     <h3>@(_records.Count == 0 ? "產生建議" : "重新產生建議")</h3>
-                    <MudTextField @bind-Value="_notes" Label="補充說明（選填）" Variant="Variant.Outlined" Lines="2" MaxLength="2000"
+                    <MudTextField @bind-Value="_notes" Label="補充說明（選填）" Variant="Variant.Outlined" Lines="2" MaxLength="2000" Immediate="true"
                                   HelperText="會送給模型，請不要輸入姓名、電話等個人資料" />
+                    @if (PersonalData.Find(_notes) is { Count: > 0 } found)
+                    {
+                        <p class="muted" role="status">補充說明裡的@(string.Join("、", found))會先遮蔽再送給模型；查核紀錄會保留原文。</p>
+                    }
+                    <details class="sources">
+                        <summary>查看會送給模型的案件內容</summary>
+                        <p class="muted px-3">系統只認得標示為個資的欄位與固定格式（身分證字號、電話、電子郵件、卡號、車牌、門牌）。如果看到姓名等其他個資，請先不要產生建議。</p>
+                        <pre class="plain-text advice-raw">@AdviceService.Preview(_case, _notes)</pre>
+                    </details>
                     @if (_error is not null) { <MudAlert Severity="Severity.Error" Variant="Variant.Outlined">@_error</MudAlert> }
                     @if (_running is not null)
                     {
