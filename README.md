@@ -2,6 +2,8 @@
 
 用 .NET 10 把三樣技術串在一起的完整範例：**本機 LLM（Ollama）** 負責思考與回答，**RAG** 讓它依據你上傳的 PDF、Word、`.md`、`.txt` 文件作答並標示來源（PDF 標到頁碼），**MCP** 讓它呼叫外部工具（其中一組工具會再去呼叫遠端 Web API）。介面是 Blazor + MudBlazor，資料存在 PostgreSQL（pgvector），重啟後不會消失。
 
+不熟悉這個系統的人，可以先用瀏覽器打開 [`docs/intro/index.html`](docs/intro/index.html)：互動式的系統介紹，不需要啟動任何服務。
+
 ## 架構
 
 ```mermaid

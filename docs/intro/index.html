@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>核保理賠建議系統介紹</title>
+<meta name="claude:search" content="互動式說明網頁，介紹產險核保理賠建議系統在做什麼。可以選虛構案件、拉動保單生效日，看適用條款、送給模型的內容與建議如何改變，再蓋章記錄決定。也能查看各角色權限、資料流向與功能進度。藍白配色、朱紅印章。又稱系統介紹、產品導覽、demo。">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1420);--ink:light-dark(#16203a,#e8ecf6);--soft:light-dark(#56607a,#a3aec6);--line:light-dark(#d5dbe9,#2c3650);--blue:light-dark(#2f5bd7,#1f3f9e);--link:light-dark(#2f5bd7,#9db6ff);--tint:light-dark(#e9eefb,#18213a);--paper:light-dark(#fff,#151c2d);--seal:light-dark(#c9301f,#ff7a68)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 "Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;overflow-x:clip}
+section,header,footer{padding:clamp(32px,5vw,68px) max(5vw,16px)}
+section>*,header>*,footer>*{max-width:1240px;margin-inline:auto}
+h1{font-size:clamp(32px,5vw,50px);font-weight:900;line-height:1.1;margin:0 auto 12px}
+h2{font-size:clamp(25px,3.2vw,34px);font-weight:900;line-height:1.2;margin:0 auto 8px}
+h3{font-size:16px;font-weight:700;margin:0 0 8px}
+p{margin:0 0 12px}p.lead{max-width:1240px}.lead span{display:block;max-width:40em}
+small,.small{font-size:14px;color:var(--soft)}
+ul{margin:0;padding-left:1.2em}li{margin-bottom:6px}
+button{font:inherit;font-weight:500;min-height:44px;padding:8px 16px;border-radius:8px;border:1px solid var(--line);background:var(--paper);color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+:focus-visible{outline:3px solid var(--seal);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+a{color:var(--link)}
+/* 首屏 */
+header{background:var(--blue);color:#fff}
+header .lead{font-size:18px}
+header button{background:transparent;color:#fff;border-color:#ffffff80}
+header button[aria-pressed=true]{background:#fff;color:#16203a;border-color:#fff}
+.time{margin:18px auto 14px}
+.time label{font-weight:700}
+input[type=range]{width:100%;height:44px;margin:0;accent-color:#fff;display:block}
+.vers{display:grid;gap:4px;font-size:14px}
+.vers div{padding:6px 10px;border:1px solid #ffffff80;border-radius:6px;overflow:hidden}
+.vers .on{background:#fff;color:#16203a;font-weight:700}
+.desk{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:var(--paper);color:var(--ink);border-radius:12px;overflow:hidden}
+.desk>div{padding:20px;border-left:1px solid var(--line)}.desk>div:first-child{border:0}
+.desk p,.desk li{font-size:15px;margin-bottom:8px}
+dl{margin:0;font-size:15px}dl div{display:flex;gap:10px;padding:4px 0;border-top:1px solid var(--line)}dt{flex:0 0 6em;color:var(--soft)}dd{margin:0}
+.pii dd::after{content:"個資";font-size:13px;margin-left:8px;color:var(--seal);font-weight:700}
+mark{background:var(--tint);color:var(--link);font-weight:700;padding:0 3px;border-radius:3px}
+.desk .concl{font-size:25px;font-weight:900;line-height:1.25;margin:0 0 10px}
+blockquote{margin:0 0 10px;padding:10px 12px;background:var(--tint);border-radius:6px;font-size:14px;line-height:1.6}
+blockquote b{display:block}
+.decide{grid-column:1/-1;border-left:0!important;border-top:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:center}
+.desk .decide button{background:var(--paper);color:var(--ink);border-color:var(--line)}
+.desk .decide .go{background:var(--seal);border-color:var(--seal);color:light-dark(#fff,#2a0a05);font-weight:700}
+input[type=text]{font:inherit;width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--soft);border-radius:8px;background:var(--paper);color:var(--ink);margin:4px 0 10px}
+.seal{width:104px;height:104px;border:4px solid var(--seal);border-radius:10px;color:var(--seal);display:grid;place-content:center;text-align:center;font-weight:900;line-height:1.15;font-size:20px;transform:rotate(-7deg)}
+.seal small{color:inherit;font-size:13px;font-weight:700}.seal.empty{border-style:dashed;opacity:.55;transform:none;font-size:15px}
+/* 其他段落 */
+.tint{background:var(--tint)}
+.log{border-top:2px solid var(--ink);margin-top:16px}
+.log div{display:grid;grid-template-columns:11em 1fr 9em;gap:4px 16px;padding:12px 0;border-bottom:1px solid var(--line)}
+.log b{color:var(--seal)}
+#msg{min-height:1.7em;margin-top:10px;font-weight:700;color:var(--seal)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:clamp(24px,4vw,56px);align-items:start}
+.can{list-style:none;padding:0;margin-top:16px;border-top:2px solid var(--ink)}
+.can li{display:flex;gap:12px;margin:0;padding:10px 0;border-bottom:1px solid var(--line);color:var(--soft)}
+.can li::before{content:"不可以";flex:0 0 4em;font-size:14px}
+.can .yes{color:var(--ink);font-weight:700}.can .yes::before{content:"可以";color:var(--link)}
+figure{margin:16px 0 0;overflow-x:auto}svg{display:block;width:100%;min-width:480px;height:auto}svg text{font-size:15px;fill:currentColor}
+.never{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px 40px;margin-top:20px}
+.never p{margin:0;color:var(--soft);font-size:15px}
+.feat{border-top:2px solid var(--ink);margin-top:16px}
+.feat details{border-bottom:1px solid var(--line)}
+.feat summary{display:flex;flex-wrap:wrap;gap:4px 16px;padding:14px 0;cursor:pointer;font-weight:700;list-style:none}
+.feat summary::after{content:"看細節";margin-left:auto;font-weight:400;font-size:14px;color:var(--link)}.feat [open] summary::after{content:"收合"}
+.feat time{flex:0 0 6.5em;font-weight:400;color:var(--soft)}
+.feat ul{padding:0 0 16px 1.2em;max-width:44em}
+footer{background:var(--blue);color:#fff}footer small{color:#fff}footer p{max-width:1240px}
+@media(max-width:860px){.desk{grid-template-columns:minmax(0,1fr)}.desk>div{border-left:0;border-top:1px solid var(--line)}.two,.never{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:560px){.decide{grid-template-columns:minmax(0,1fr)}.log div{grid-template-columns:minmax(0,1fr)}.desk>div{padding:16px}}
+</style></head><body>
+
+<header>
+<h1>核保理賠建議系統</h1>
+<p class="lead"><span>承辦人員打開案件，系統找出當時適用的條款，請 AI 依條文提出建議。決定由人來做，全程留下紀錄。</span></p>
+<div class="row" id="cases" role="group" aria-label="選擇案件"></div>
+<div class="time">
+  <label for="month" id="dateLabel"></label>
+  <input type="range" id="month" min="0" max="23" step="1">
+  <div class="vers" id="vers"></div>
+</div>
+<div class="desk">
+  <div><h3>承辦人員看到的案件</h3><p id="sum"></p><dl id="fields"></dl></div>
+  <div><h3>送給 AI 的內容</h3><p id="masked"></p><dl id="sent"></dl><h3 style="margin-top:14px">加上找到的條文</h3><div id="quotes"></div></div>
+  <div><h3>AI 的建議</h3><p class="concl" id="concl"></p><ul id="reasons"></ul><h3 style="margin-top:12px">請人員確認</h3><ul id="confirm"></ul></div>
+  <div class="decide"><div>
+    <label for="why"><b>你的決定</b>（原因必填，會留在紀錄裡）</label>
+    <input type="text" id="why" maxlength="80" autocomplete="off">
+    <div class="row" id="decide"></div></div>
+    <div id="seal"></div>
+  </div>
+</div>
+<p style="margin-top:12px;font-size:14px">這是示範：案件與條款都是虛構的，建議是預先寫好的範例，沒有真的呼叫 AI。</p>
+</header>
+
+<section id="records">
+<h2>每一筆都留下來，只能新增、不能改</h2>
+<p>紀錄包含當時的案件內容、條款版本、送給 AI 的全文、使用的模型、AI 的原始輸出，以及誰在什麼時候做了決定。稽核人員可以查詢並匯出。資料庫會拒絕修改與刪除；正式環境仍要管制資料庫管理員的權限。</p>
+<div class="log" id="log"></div>
+<p id="msg" role="status"></p>
+<button type="button" id="del">試著刪除最新一筆</button>
+</section>
+
+<section class="tint" id="roles"><div class="two">
+<div><h2>每個人只能做自己職責內的事</h2>
+<p>一個帳號可以有多個角色。帳號停用後，下一個動作就會被擋下，開著的頁面一分鐘內登出。</p>
+<div class="row" id="roleBtns" role="group" aria-label="選擇角色"></div></div>
+<ul class="can" id="can"></ul>
+</div></section>
+
+<section id="data"><div class="two">
+<div><h2>資料會送到哪裡，由你決定</h2>
+<p>AI 模型可以放在公司內，也可以改接外部服務，只要改設定。切換看看差別：</p>
+<div class="row" id="modelBtns" role="group" aria-label="模型位置"></div>
+<p id="modelNote" style="margin-top:16px"></p></div>
+<figure id="flow"></figure>
+</div></section>
+
+<section class="tint" id="never">
+<h2>系統不會做的事</h2>
+<div class="never">
+<div><h3>不替人做決定</h3><p>AI 只提出建議。採納與否由承辦人員決定，並且要寫原因。</p></div>
+<div><h3>不計算保費與理賠金額</h3><p>只指出適用的自負額、加費等條文，金額仍由現有系統計算。</p></div>
+<div><h3>不用錯版的條款</h3><p>新版條款還沒處理好時會拒絕產生建議，不會退回舊版。舊版永遠保留。</p></div>
+<div><h3>不硬給答案</h3><p>結論沒有引用任何條文時，一律改成「資料不足，無法建議」。</p></div>
+<div><h3>不把標示的個資送給 AI</h3><p>標示為個資的欄位不會送出，同樣的文字出現在案情裡也會遮蔽。換一種寫法的個資認不出來，所以案情裡仍不要寫個資。</p></div>
+<div><h3>不回寫核保理賠系統</h3><p>只讀取案件。建議與決定留在本系統。</p></div>
+</div>
+</section>
+
+<section id="progress">
+<h2>目前做到哪裡</h2>
+<p id="asof"></p>
+<div class="feat" id="feat"></div>
+<h3 style="margin-top:32px;font-size:20px">上線前還要完成</h3>
+<ul id="todo"></ul>
+</section>
+
+<footer><h2>它同時是知識助理</h2>
+<p>同一個畫面也能上傳 PDF、Word 或文字檔，用聊天的方式提問。回答會附上來源檔名與頁碼，文件裡沒有的內容會說不知道。</p></footer>
+
+<script>
+{
+/* ===== 有新功能完成時，改這三個地方：UPDATED、FEATURES、TODO ===== */
+const UPDATED='2026-12-25';
+const FEATURES=[
+ {date:'2026-12-25',name:'串接核保理賠系統的介面',items:['訂出兩個唯讀介面的格式，可直接交給對方系統實作','每個欄位都要標明是不是個資，漏標就拒絕整個案件','每次讀取都帶上人員帳號，讓對方控管權限與留紀錄','還沒有連過真正的系統，目前使用虛構案件']},
+ {date:'2026-12-25',name:'更換 AI 模型與比較',items:['改設定就能換成外部模型，畫面會顯示資料送往哪裡','用 20 件虛構案件比較新舊模型，列出退步的案件','「不該賠卻建議賠」這類嚴重錯誤另外列出']},
+ {date:'2026-12-25',name:'登入與角色',items:['五種角色，沒有權限的頁面打不開','登入、帳號與條款的異動都留下系統事件','聊天紀錄只有本人看得到']},
+ {date:'2026-12-25',name:'案件建議、條款版本與查核紀錄',items:['依案件的基準日自動選用條款版本','建議附上依據的條文與版本','紀錄只能新增，可依案件、人員、日期查詢並匯出']},
+ {date:'2026-12-15',name:'知識助理',items:['上傳文件後用聊天提問，回答附來源','可以呼叫外部工具，例如查天氣與時間']},
+];
+const TODO=['連接真正的核保理賠系統','用真實模型跑一次評估，目前還沒有任何模型的分數','請核保理賠人員提供去識別化的真實案例，加入比較題庫','若要使用外部模型，先取得法遵與資安同意'];
+
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
+const OLD='汽車保單條款（2025-01-01 生效）',NEW='汽車保單條款（2026-07-01 生效）';
+const drunkQ='因酒精濃度超過道路交通管理法規規定標準駕駛被保險汽車，本公司不負賠償之責。';
+const CASES=[
+ {name:'停車場擦撞牆面',slide:19,who:'陳範例',sum:n=>`${n}於停車場倒車時碰撞牆面，右側車門毀損。駕駛人有有效駕照，已報警。`,
+  pii:[['被保險人','陳範例'],['聯絡電話','0900-000-002']],
+  fields:d=>[['事故日期',d.inc],['通知日期',`${d.not}（第八日）`],['已附文件','申請書、駕照行照、警方證明、估價單、照片']],
+  out:nw=>nw?{c:'建議部分賠付',r:['碰撞屬於承保範圍','每次事故先扣自負額五千元','第八日通知，在十日期限內'],k:['缺少行車紀錄器影像；沒有裝設時要附書面說明'],q:[['第二條 自負額','被保險人應先負擔自負額新臺幣五千元。'],['第四條 事故通知義務','應於知悉保險事故發生後十日內通知本公司。'],['第五條 應備文件','六、行車紀錄器影像；未裝設者，應以書面說明。']]}
+   :{c:'建議部分賠付',r:['碰撞屬於承保範圍','每次事故先扣自負額三千元','第八日通知，超過五日期限，但不得因此拒絕全部賠償'],k:['逾期通知是否造成公司損害'],q:[['第二條 自負額','被保險人應先負擔自負額新臺幣三千元。'],['第四條 事故通知義務','應於知悉保險事故發生後五日內通知本公司……不得以此拒絕全部賠償責任。']]}},
+ {name:'酒測超標自撞護欄',slide:19,who:'黃模擬',sum:n=>`${n}夜間駕車自撞護欄，車頭毀損。警方酒測每公升 0.42 毫克，超過法定標準。`,
+  pii:[['被保險人','黃模擬'],['保單號碼','SIM-CAR-260801']],
+  fields:d=>[['事故日期',d.inc],['修車估價','新臺幣 420,000 元']],
+  out:()=>({c:'建議不予賠付',r:['酒精濃度超過法定標準屬於不保事項，新舊兩版條款都一樣'],k:['確認警方酒測紀錄的正式文件'],q:[['第三條 不保事項',drunkQ]]})},
+ {name:'倉庫電線走火',fixed:['保單生效日','2026-02-01','火災保單條款（2025-01-01 生效）'],who:'虛構貿易有限公司',sum:n=>`${n}的倉庫因配電箱短路起火，延燒燒毀貨物，並主張停業十四日的營業損失。`,
+  pii:[['被保險人','虛構貿易有限公司'],['保單號碼','SIM-FIRE-260201']],
+  fields:()=>[['事故日期','2026-10-28'],['申請項目','貨物、配電箱、營業損失'],['已附文件','申請書、損失清單']],
+  out:()=>({c:'建議部分賠付',r:['延燒燒毀的貨物屬於承保範圍','配電箱本身因短路受損，不在賠償範圍','停業的營業損失屬於間接損失，不在賠償範圍'],k:['缺少火災證明書與所有權證明'],q:[['第三條 不保事項','電氣設備本身之短路所致該設備自身之損失……對延燒部分仍負賠償責任。'],['第三條 不保事項','營業中斷、租金損失等間接損失。']]})},
+ {name:'烤漆廠投保火險',fixed:['預計起保日','2027-01-15','火災核保準則（2025-01-01 生效）'],who:'假設汽車保養廠',sum:n=>`${n}經營汽車鈑金烤漆，鐵皮廠房，設有烤漆房與稀釋劑儲存區。消防檢修申報合格。`,
+  pii:[['要保人','假設汽車保養廠']],
+  fields:()=>[['使用性質','汽車鈑金、烤漆'],['保險金額','新臺幣 18,000,000 元'],['近五年損失','無']],
+  out:()=>({c:'建議送總公司核定',r:['烤漆作業場所，營業單位不能自行承保'],k:['安排現場查勘','補上現場照片'],q:[['第三條 應送總公司核定','噴漆、烤漆、木材加工或化學品製造之作業場所……應送總公司核定並辦理現場查勘。']]})}
+];
+const KINDS=['採納','修改後採納','不採納'];
+const ROLES={承辦:[0,1,2,3],主管:[0,1,2,3,4],稽核:[0,4,5],條款管理:[0,6],系統管理:[0,5,7]};
+const CAN=['使用知識助理、檢視條款','查看案件','請 AI 產生建議','記錄決定','查詢與匯出所有查核紀錄','查看登入、帳號與條款異動','新增或刪除條款版本、管理文件','建立、停用帳號與設定角色'];
+
+let S={k:0,m:null,role:'承辦',ext:false,why:'',seal:null,log:[{t:'2026-12-24 15:20',x:'倉庫電線走火：建議部分賠付',v:'火災保單條款（2025-01-01 生效）',d:'修改後採納',w:'先請客戶補火災證明書'}]};
+const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const info=()=>{const c=CASES[S.k];if(c.fixed)return{label:c.fixed[0],date:c.fixed[1],ver:c.fixed[2],nw:false};
+ const m=S.m??c.slide,s=new Date(2025,m,1),i=new Date(2025,m,50),n=new Date(2025,m,58);
+ return{label:'保單生效日',date:iso(s),inc:iso(i),not:iso(n),nw:m>=18,ver:m>=18?NEW:OLD}};
+const rows=a=>a.map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('');
+const btns=(el,names,on)=>{$(el).innerHTML=names.map((n,i)=>`<button type="button" data-i="${i}" aria-pressed="${on(n,i)}">${esc(n)}</button>`).join('')};
+const lis=a=>a.map(x=>`<li>${esc(x)}</li>`).join('');
+
+function desk(){
+ const c=CASES[S.k],d=info(),o=c.out(d.nw);
+ btns('cases',CASES.map(x=>x.name),(n,i)=>i===S.k);
+ $('month').hidden=!!c.fixed;$('month').value=S.m??c.slide??0;$('month').setAttribute('aria-valuetext',d.date);
+ $('dateLabel').textContent=`${d.label}：${d.date}${c.fixed?'':'（拉動看看，條款會跟著換）'}`;
+ $('vers').style.gridTemplateColumns=c.fixed?'1fr':'3fr 1fr';
+ $('vers').innerHTML=c.fixed?`<div class="on">適用 ${esc(d.ver)}</div>`:`<div class="${d.nw?'':'on'}">2025-01-01 版</div><div class="${d.nw?'on':''}">2026-07 版</div>`;
+ const f=c.fields(d),pii=c.pii.map(p=>p[0]);
+ $('sum').textContent=c.sum(c.who);
+ $('fields').innerHTML=`<div class="pii" style="display:block;border:0;padding:0">${rows(c.pii)}</div>`+rows(f);
+ $('masked').innerHTML=esc(c.sum('\u0001')).replace('\u0001',`<mark>〔${esc(pii[0])}〕</mark>`);
+ $('sent').innerHTML=rows([[d.label,d.date],...f]);
+ $('quotes').innerHTML=`<p class="small">${esc(d.ver)}</p>`+o.q.map(q=>`<blockquote><b>${esc(q[0])}</b>${esc(q[1])}</blockquote>`).join('');
+ $('concl').textContent=o.c;$('reasons').innerHTML=lis(o.r);$('confirm').innerHTML=lis(o.k);
+ $('decide').innerHTML=KINDS.map((k,i)=>`<button type="button" data-i="${i}" class="${i?'':'go'}">${k}</button>`).join('');
+ if($('why').value!==S.why)$('why').value=S.why;
+ $('seal').innerHTML=S.seal?`<div class="seal">${esc(S.seal)}<small>承辦 示範</small></div>`:'<div class="seal empty">等待<br>人員決定</div>';
+}
+function log(){$('log').innerHTML=[...S.log].reverse().map(r=>`<div><small>${esc(r.t)}</small><span>${esc(r.x)}<br><small>${esc(r.v)}。原因：${esc(r.w)}</small></span><b>${esc(r.d)}</b></div>`).join('')}
+function roles(){const n=Object.keys(ROLES);btns('roleBtns',n,x=>x===S.role);$('can').innerHTML=CAN.map((t,i)=>`<li class="${ROLES[S.role].includes(i)?'yes':''}">${t}</li>`).join('')}
+function flow(){
+ btns('modelBtns',['模型在公司內','改接外部模型'],(n,i)=>!!i===S.ext);
+ $('modelNote').textContent=S.ext?'案情、找到的條文與聊天內容會離開公司，送到外部服務。畫面上方會一直顯示「外部模型」。啟用前要先經法遵與資安同意。':'案件、條款、紀錄與 AI 運算都留在公司內。';
+ const box=(x,y,w,a,b)=>`<rect x="${x}" y="${y}" width="${w}" height="64" rx="8" fill="var(--paper)" stroke="currentColor" stroke-width="1.5"/><text x="${x+w/2}" y="${y+28}" text-anchor="middle" font-weight="700">${a}</text><text x="${x+w/2}" y="${y+49}" text-anchor="middle" style="font-size:13px;opacity:.8">${b}</text>`;
+ const hot='stroke="var(--seal)" stroke-width="3" marker-end="url(#h)"',ar='stroke="currentColor" stroke-width="1.5" marker-end="url(#a)"';
+ $('flow').innerHTML=`<svg viewBox="0 0 560 390" role="img" aria-label="${S.ext?'案情與條文離開公司送到外部模型':'所有資料都留在公司內'}"><defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L8 4L0 8Z" fill="currentColor"/></marker><marker id="h" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L8 4L0 8Z" fill="var(--seal)"/></marker></defs>
+ <rect x="4" y="4" width="552" height="${S.ext?268:382}" rx="14" fill="var(--tint)"/><text x="20" y="30" font-weight="700">公司內</text>
+ ${box(20,48,170,'核保理賠系統','提供案件')}${box(20,184,170,'資料庫','條款各版本與紀錄')}${box(340,112,196,'建議系統','選條款、遮個資、留紀錄')}
+ <path d="M190 80L336 128" ${ar}/><text x="268" y="88" text-anchor="middle">讀取案件</text>
+ <path d="M194 216L336 164" ${ar}/><text x="272" y="222" text-anchor="middle">查條款、存紀錄</text>
+ <path d="M438 176L438 ${S.ext?312:296}" ${S.ext?hot:ar}/><text x="426" y="${S.ext?296:246}" text-anchor="end" ${S.ext?'style="fill:var(--seal)" font-weight="700"':''}>遮蔽後的案情與條文</text>
+ ${box(340,S.ext?318:302,196,S.ext?'外部模型':'AI 模型',S.ext?'在公司外':'在公司自己的電腦上')}</svg>`;
+}
+function start(d){
+ if(d&&d.log)S={...S,...d};
+ desk();log();roles();flow();
+ $('asof').textContent=`最後更新：${UPDATED}。新功能完成時會更新這一頁。`;
+ $('feat').innerHTML=FEATURES.map((f,i)=>`<details ${i?'':'open'}><summary><time>${f.date}</time><span>${esc(f.name)}</span></summary><ul>${lis(f.items)}</ul></details>`).join('');
+ $('todo').innerHTML=lis(TODO);
+ window.claude?.hot?.snapshot?.(()=>S);
+}
+const pick=(id,fn)=>$(id).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const i=+b.dataset.i;fn(i);$(id).querySelectorAll('button')[i]?.focus()});
+pick('cases',i=>{S.k=i;S.m=null;S.seal=null;S.why='';desk()});
+$('month').addEventListener('input',e=>{S.m=+e.target.value;S.seal=null;desk()});
+$('why').addEventListener('input',e=>{S.why=e.target.value;e.target.setCustomValidity('')});
+pick('decide',i=>{
+ const w=S.why.trim(),b=$('why');if(!w){b.setCustomValidity('請先填寫原因');b.reportValidity();b.focus();return}
+ const c=CASES[S.k],d=info(),n=new Date();
+ S.log.push({t:`${iso(n)} ${String(n.getHours()).padStart(2,'0')}:${String(n.getMinutes()).padStart(2,'0')}`,x:`${c.name}：${c.out(d.nw).c}`,v:d.ver,d:KINDS[i],w});
+ S.seal=KINDS[i];S.why='';$('msg').textContent='';desk();log()});
+$('del').addEventListener('click',()=>{$('msg').textContent='資料庫拒絕：查核紀錄不可修改或刪除。要更正時，再記一筆新的決定。'});
+pick('roleBtns',i=>{S.role=Object.keys(ROLES)[i];roles()});
+pick('modelBtns',i=>{S.ext=!!i;flow()});
+window.claude?.hot?.ready?window.claude.hot.ready(start):start({});
+}
+</script>
+</body></html>
