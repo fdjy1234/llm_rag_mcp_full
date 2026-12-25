@@ -436,3 +436,5 @@ h1:focus { outline: none; }   /* 換頁時由程式移到標題的焦點，不�
 .diff-section h3 { margin: 0 0 6px; font-size: 1rem; }
 .diff-kind { margin-right: 6px; padding: 2px 8px; border: 1px solid var(--mud-palette-lines-inputs); border-radius: 4px; font-size: 0.8125rem; font-weight: 500; }
 .diff-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.8; }
+
+.audit-export { display: flex; flex-wrap: wrap; gap: 8px; }

@@ -50,6 +50,8 @@ services:
       Cases__Url: ${CASES_URL:-}
       Cases__ApiKey: ${CASES_API_KEY:-}
       Cases__Name: ${CASES_NAME:-}
+      # 個資原文保存幾天後刪除；空白代表不刪除（見 README「個資的保存」）
+      PersonalData__RetentionDays: ${PERSONAL_DATA_RETENTION_DAYS:-}
     restart: unless-stopped
 
   # 每天備份並試還原；用法見 README「備份與還原」

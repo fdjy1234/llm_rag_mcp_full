@@ -72,6 +72,27 @@ namespace LlmRag.Core.Data.Migrations
                     b.ToTable("AdviceDecisions");
                 });
 
+            modelBuilder.Entity("LlmRag.Core.Data.AdviceOriginal", b =>
+                {
+                    b.Property<Guid>("AdviceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CaseJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Notes")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("ResultJson")
+                        .HasColumnType("text");
+
+                    b.HasKey("AdviceId");
+
+                    b.ToTable("AdviceOriginals");
+                });
+
             modelBuilder.Entity("LlmRag.Core.Data.AdviceRecord", b =>
                 {
                     b.Property<Guid>("Id")
@@ -136,6 +157,9 @@ namespace LlmRag.Core.Data.Migrations
                     b.Property<string>("Notes")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<bool?>("PersonalDataSeparated")
+                        .HasColumnType("boolean");
 
                     b.Property<string>("Prompt")
                         .IsRequired()
@@ -288,6 +312,23 @@ namespace LlmRag.Core.Data.Migrations
                     b.HasIndex("OwnerId", "CreatedAt");
 
                     b.ToTable("Conversations");
+                });
+
+            modelBuilder.Entity("LlmRag.Core.Data.DecisionOriginal", b =>
+                {
+                    b.Property<Guid>("DecisionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Conditions")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("DecisionId");
+
+                    b.ToTable("DecisionOriginals");
                 });
 
             modelBuilder.Entity("LlmRag.Core.Data.Document", b =>
@@ -486,6 +527,17 @@ namespace LlmRag.Core.Data.Migrations
                     b.Navigation("Advice");
                 });
 
+            modelBuilder.Entity("LlmRag.Core.Data.AdviceOriginal", b =>
+                {
+                    b.HasOne("LlmRag.Core.Data.AdviceRecord", "Advice")
+                        .WithOne("Original")
+                        .HasForeignKey("LlmRag.Core.Data.AdviceOriginal", "AdviceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Advice");
+                });
+
             modelBuilder.Entity("LlmRag.Core.Data.ClauseFile", b =>
                 {
                     b.HasOne("LlmRag.Core.Data.Document", "Document")
@@ -495,6 +547,17 @@ namespace LlmRag.Core.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Document");
+                });
+
+            modelBuilder.Entity("LlmRag.Core.Data.DecisionOriginal", b =>
+                {
+                    b.HasOne("LlmRag.Core.Data.AdviceDecision", "Decision")
+                        .WithOne("Original")
+                        .HasForeignKey("LlmRag.Core.Data.DecisionOriginal", "DecisionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Decision");
                 });
 
             modelBuilder.Entity("LlmRag.Core.Data.Document", b =>
@@ -529,9 +592,16 @@ namespace LlmRag.Core.Data.Migrations
                     b.Navigation("Conversation");
                 });
 
+            modelBuilder.Entity("LlmRag.Core.Data.AdviceDecision", b =>
+                {
+                    b.Navigation("Original");
+                });
+
             modelBuilder.Entity("LlmRag.Core.Data.AdviceRecord", b =>
                 {
                     b.Navigation("Decisions");
+
+                    b.Navigation("Original");
                 });
 
             modelBuilder.Entity("LlmRag.Core.Data.Clause", b =>

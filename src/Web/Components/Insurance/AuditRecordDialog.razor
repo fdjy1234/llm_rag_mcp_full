@@ -9,6 +9,7 @@
             <div class="doc-view">
                 <AdviceView Record="_record" />
                 <h3>當時的案件資料</h3>
+                @if (_record.OriginalDeleted) { <p class="muted">個資原文已依保存期限刪除，以下是遮蔽後的內容。</p> }
                 <CaseDetails Case="_case!" />
                 @if (_record.Notes.Length > 0) { <p>承辦人員補充：@_record.Notes</p> }
                 @Raw("實際送給模型的內容", _record.Prompt)
