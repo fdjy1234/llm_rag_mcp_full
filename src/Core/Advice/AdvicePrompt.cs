@@ -8,18 +8,18 @@ namespace LlmRag.Core.Advice;
 internal static class AdvicePrompt
 {
     /// <summary>改了下面任何提示詞、查詢或檢查規則就換這個值；查核紀錄靠它分辨是哪一版產生的。</summary>
-    public const string Version = "v1";
+    public const string Version = "v2";
 
     public static IReadOnlyList<string> Conclusions(CaseKind kind) => kind == CaseKind.Claim
         ? ["建議賠付", "建議部分賠付", "建議不予賠付", AdviceService.Insufficient]
         : ["建議承保", "建議附條件承保", "建議送總公司核定", "建議不予承保", AdviceService.Insufficient];
 
-    /// <summary>用來找條款的查詢。除了案情，一定要找會影響結論的固定項目，否則不保事項之類的條文可能沒被看到。</summary>
+    /// <summary>用來找條款的查詢，個資先遮蔽。除了案情，一定要找會影響結論的固定項目，否則不保事項之類的條文可能沒被看到。</summary>
     public static IEnumerable<string> Queries(CaseFile c, string notes)
     {
-        yield return c.Title;
-        yield return c.Summary;
-        if (notes.Length > 0) yield return notes;
+        yield return Mask(c, c.Title);
+        yield return Mask(c, c.Summary);
+        if (notes.Length > 0) yield return Mask(c, notes);
         foreach (var topic in c.Kind == CaseKind.Claim
             ? new[] { "承保範圍", "不保事項 不負賠償責任", "自負額", "事故通知義務", "理賠應備文件" }
             : ["一般承保條件", "附條件承保 加費", "應送總公司核定", "不予承保", "要保應備文件"])
@@ -45,6 +45,15 @@ internal static class AdvicePrompt
 
     public static string User(CaseFile c, string notes, IReadOnlyList<AdviceSource> sources)
     {
+        var sb = new StringBuilder(Case(c, notes));
+        sb.AppendLine().AppendLine("# 條款段落");
+        foreach (var s in sources) sb.AppendLine($"[{s.Number}] {s.FileName} {s.Location()}").AppendLine(s.Text).AppendLine();
+        return sb.ToString();
+    }
+
+    /// <summary>送給模型的案件部分，個資已遮蔽。</summary>
+    public static string Case(CaseFile c, string notes)
+    {
         var sb = new StringBuilder();
         sb.AppendLine("# 案件");
         sb.AppendLine($"類型：{c.Kind.Label()}");
@@ -54,17 +63,15 @@ internal static class AdvicePrompt
         sb.AppendLine($"摘要：{Mask(c, c.Summary)}");
         foreach (var f in c.Fields.Where(f => !f.Personal)) sb.AppendLine($"{f.Label}：{Mask(c, f.Value)}");
         if (notes.Length > 0) sb.AppendLine($"承辦人員補充：{Mask(c, notes)}");
-        sb.AppendLine().AppendLine("# 條款段落");
-        foreach (var s in sources) sb.AppendLine($"[{s.Number}] {s.FileName} {s.Location()}").AppendLine(s.Text).AppendLine();
         return sb.ToString();
     }
 
-    /// <summary>把文字裡出現的個資欄位內容換成欄位名稱。只認得完全相同的文字，不能取代人員自行避免輸入個資。</summary>
+    /// <summary>遮蔽個資：來源標示的內容換成欄位名稱（要完全相同），再遮蔽有固定格式的個資。其他寫法認不出來，不能取代人員自行避免輸入個資。</summary>
     public static string Mask(CaseFile c, string text)
     {
         foreach (var f in c.Fields.Where(f => f.Personal && f.Value.Trim().Length >= 2).OrderByDescending(f => f.Value.Length))
             text = text.Replace(f.Value.Trim(), $"〔{f.Label}〕", StringComparison.OrdinalIgnoreCase);
-        return text;
+        return PersonalData.Mask(text);
     }
 
     /// <summary>

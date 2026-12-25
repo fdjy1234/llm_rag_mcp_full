@@ -19,7 +19,7 @@ public class AdviceServiceTests(PostgresFixture pg)
 {
     private const string Good = """{"conclusion":"建議部分賠付","summary":"扣除自負額","reasons":[{"text":"屬碰撞","sources":[1]}],"missing":["發票"],"confirm":["金額"]}""";
 
-    private sealed record Rig(AdviceService Advice, DocumentService Docs, ClauseService Clauses, ScriptedChatClient Model, TestDbFactory Factory);
+    private sealed record Rig(AdviceService Advice, DocumentService Docs, ClauseService Clauses, ScriptedChatClient Model, TestDbFactory Factory, FakeEmbedder Queries);
 
     private async Task<Rig> CreateAsync(string? reply = Good, bool loadClauses = true)
     {
@@ -30,7 +30,8 @@ public class AdviceServiceTests(PostgresFixture pg)
             foreach (var c in SampleClause.All)
                 await docs.ProcessAsync((await clauses.QueueVersionAsync(c.Line, c.Name, c.Kind, c.EffectiveFrom, c.File, c.ReadBytes(), new Actor("條管"))).DocumentId);
         var model = new ScriptedChatClient((_, _, _) => reply is null ? throw new HttpRequestException("model down") : [ScriptedChatClient.Text(reply)]);
-        return new Rig(new AdviceService(factory, new SimulatedCaseSource(), new SearchService(factory, new FakeEmbedder()), model), docs, clauses, model, factory);
+        var queries = new FakeEmbedder();
+        return new Rig(new AdviceService(factory, new SimulatedCaseSource(), new SearchService(factory, queries), model), docs, clauses, model, factory, queries);
     }
 
     private static AdviceResult Result(AdviceRecord r) => JsonSerializer.Deserialize<AdviceResult>(r.ResultJson!, JsonSerializerOptions.Web)!;
@@ -104,6 +105,23 @@ public class AdviceServiceTests(PostgresFixture pg)
 
         Assert.Contains("已致電〔被保險人〕 〔聯絡電話〕 確認", record.Prompt);
         Assert.DoesNotContain("林測試", string.Join('\n', rig.Model.Seen.SelectMany(m => m).Select(m => m.Text)));
+    }
+
+    [Fact]
+    public async Task Generate_MasksUnmarkedPersonalData_InPromptAndSearch_ButKeepsOriginalInRecord()
+    {
+        var rig = await CreateAsync();
+
+        var record = await rig.Advice.GenerateAsync("CLM-2026-0001", "證人 A123456789，電話 02-2345-6789", new Actor("王承辦"));
+
+        Assert.Contains("承辦人員補充：證人 〔身分證字號〕，電話 〔電話〕", record.Prompt);
+        Assert.Contains("證人 〔身分證字號〕，電話 〔電話〕", rig.Queries.Seen);
+        var sent = string.Join('\n', rig.Model.Seen.SelectMany(m => m).Select(m => m.Text).Concat(rig.Queries.Seen));
+        Assert.DoesNotContain("A123456789", sent);
+        Assert.DoesNotContain("2345-6789", sent);
+        Assert.Contains("A123456789", record.Notes);
+        var file = JsonSerializer.Deserialize<CaseFile>(record.CaseJson, AdviceService.Json)!;
+        Assert.Contains(AdviceService.Preview(file, record.Notes), record.Prompt);   // 預覽就是實際送出的內容
     }
 
     [Fact]
