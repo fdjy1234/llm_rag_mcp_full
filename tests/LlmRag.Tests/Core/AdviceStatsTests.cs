@@ -42,9 +42,26 @@ public class AdviceStatsTests(PostgresFixture pg)
         Assert.Equal(1.0 / 3, stats.Overall.AcceptRate!.Value, 5);
         Assert.Equal(["m1（提示詞 v1）", "m2（提示詞 v1）"], stats.ByModel.Select(g => g.Name));
         Assert.Null(stats.ByModel[1].Counts.AcceptRate);
-        Assert.Equal(["建議賠付"], stats.ByConclusion.Select(g => g.Name));   // 失敗的沒有結論
+        Assert.Equal(["理賠 · 建議賠付"], stats.ByConclusion.Select(g => g.Name));   // 失敗的沒有結論
         Assert.Equal(["C2", "C3"], stats.Objections.Select(o => o.CaseNo).Order());   // C1 已更正為採納
         Assert.Contains(stats.Objections, o => o.Reason == "條款引用錯誤");
+    }
+
+    [Fact]
+    public async Task UnderwritingAndClaims_AreCountedSeparately_EvenWithTheSameLineAndConclusion()
+    {
+        var underwriting = Record("U1", Noon, (AdviceDecisionKind.Rejected, "不同意"));
+        underwriting.CaseKind = "Underwriting";
+        underwriting.Conclusion = AdviceService.Insufficient;
+        var claim = Record("C1", Noon, (AdviceDecisionKind.Accepted, "可"));
+        claim.Conclusion = AdviceService.Insufficient;
+
+        var stats = await (await CreateAsync(underwriting, claim)).GetAsync();
+
+        AdviceCounts accepted = new(1, 0, 0, 0, 0), rejected = new(0, 0, 1, 0, 0);
+        Assert.Equal([new("核保", rejected), new("理賠", accepted)], stats.ByKind.OrderBy(g => g.Name, StringComparer.Ordinal));
+        Assert.Equal([new("核保 · 車險", rejected), new("理賠 · 車險", accepted)], stats.ByLine.OrderBy(g => g.Name, StringComparer.Ordinal));
+        Assert.Equal(2, stats.ByConclusion.Count);
     }
 
     [Fact]

@@ -79,6 +79,7 @@
                 else
                 {
                     <DecisionBars Title="整體" Hint="採納率只計算已有決定的建議；修改後採納另外列出。" Groups="@([new AdviceGroup($"全部 {_stats.Overall.Total} 筆", _stats.Overall)])" />
+                    <DecisionBars Title="核保與理賠" Groups="_stats.ByKind" />
                     <DecisionBars Title="依險種" Groups="_stats.ByLine" />
                     <DecisionBars Title="依 AI 的結論" Groups="_stats.ByConclusion" />
                     <DecisionBars Title="依模型" Hint="各模型處理的案件不同，比較模型請以題庫評估為準。" Groups="_stats.ByModel" />
