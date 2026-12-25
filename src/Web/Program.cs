@@ -13,6 +13,8 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using MudBlazor.Services;
 
+if (args is ["migrate"]) return await DatabaseInitializer.MigrateAsync();
+
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();
@@ -51,7 +53,7 @@ app.Logger.LogInformation("案件來源：{Name}（{Kind}）", cases.Name, cases
 if (cases is HttpCaseSource { IsPlaintext: true }) app.Logger.LogWarning("Cases:Url 使用 http，案件的個人資料與金鑰會以明文經過網路；請改用 https。");
 if (llm.IsPlaintext) app.Logger.LogWarning("Llm:Url 使用 http，案件內容與金鑰會以明文經過網路；請改用 https。");
 
-await DatabaseInitializer.InitializeAsync(app.Services.CreateScope().ServiceProvider, app.Logger);
+await DatabaseInitializer.InitializeAsync(app.Services.CreateScope().ServiceProvider, app.Logger, app.Environment.IsDevelopment());
 
 if (!app.Environment.IsDevelopment())
 {
@@ -76,6 +78,7 @@ app.MapPost(SignIn.LogoutPath, async (HttpContext context, [FromForm] string? _)
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 
 app.Run();
+return 0;
 
 // 讓測試專案可以用 WebApplicationFactory<Program>
 public partial class Program;
