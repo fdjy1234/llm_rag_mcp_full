@@ -408,11 +408,59 @@ public class AdviceServiceTests(PostgresFixture pg)
         var id = (await rig.Advice.GenerateAsync("CLM-2026-0001", "", new Actor("王承辦"))).Id;
 
         await rig.Advice.DecideAsync(id, AdviceDecisionKind.Accepted, "同意", new Actor("王承辦"));
-        await rig.Advice.DecideAsync(id, AdviceDecisionKind.Rejected, "金額有誤", new Actor("李主管"));
+        await rig.Advice.DecideAsync(id, AdviceDecisionKind.Rejected, "金額有誤", new Actor("李主管"), "建議不予賠付");
 
         var decisions = (await rig.Advice.GetAsync(id))!.Decisions;
         Assert.Equal([AdviceDecisionKind.Rejected, AdviceDecisionKind.Accepted], decisions.Select(d => d.Kind));
         await Assert.ThrowsAsync<AdviceException>(() => rig.Advice.DecideAsync(id, AdviceDecisionKind.Accepted, " ", new Actor("王承辦")));
+    }
+
+    private const string ConditionalAdvice = """{"conclusion":"建議附條件承保","reasons":[{"text":"設有烤漆房","sources":[1]}],"conditions":[{"text":"加費","sources":[1,99]},{"text":""}]}""";
+
+    [Fact]
+    public async Task Underwriting_ConditionsKeepOnlyValidSources()
+    {
+        var rig = await CreateAsync(ConditionalAdvice);
+
+        var condition = Result(await rig.Advice.GenerateAsync("UW-2026-0001", "", new Actor("王承辦"))).Conditions!.Single();
+
+        Assert.Equal("加費", condition.Text);
+        Assert.Equal([1], condition.Sources);
+    }
+
+    [Fact]
+    public async Task Underwriting_ConditionalWithoutConditions_IsFlagged()
+    {
+        var rig = await CreateAsync("""{"conclusion":"建議附條件承保","reasons":[{"text":"x","sources":[1]}]}""");
+
+        Assert.Contains("沒有列出條件", Result(await rig.Advice.GenerateAsync("UW-2026-0001", "", new Actor("王承辦"))).Confirm[0]);
+    }
+
+    [Fact]
+    public async Task Decide_StoresFinalConclusionAndConditionsSeparately()
+    {
+        var rig = await CreateAsync(ConditionalAdvice);
+        var actor = new Actor("王承辦");
+        var id = (await rig.Advice.GenerateAsync("UW-2026-0001", "", actor)).Id;
+
+        await Assert.ThrowsAsync<AdviceException>(() => rig.Advice.DecideAsync(id, AdviceDecisionKind.Accepted, "同意", actor));   // 附條件卻沒填條件
+        await Assert.ThrowsAsync<AdviceException>(() => rig.Advice.DecideAsync(id, AdviceDecisionKind.Rejected, "風險過高", actor));   // 沒選最終結論
+        await Assert.ThrowsAsync<AdviceException>(() => rig.Advice.DecideAsync(id, AdviceDecisionKind.Rejected, "風險過高", actor, "建議賠付"));   // 理賠的結論
+        await Assert.ThrowsAsync<AdviceException>(() => rig.Advice.DecideAsync(id, AdviceDecisionKind.Rejected, "風險過高", actor, "建議不予承保", "加費"));   // 不承保就不會有條件
+        await rig.Advice.DecideAsync(id, AdviceDecisionKind.Accepted, "同意", actor, "建議不予承保", " 加費 20% ");   // 採納時以建議的結論為準
+        await rig.Advice.DecideAsync(id, AdviceDecisionKind.Rejected, "風險過高", actor, "建議不予承保", " ");
+
+        var decisions = (await rig.Advice.GetAsync(id))!.Decisions;
+        Assert.Equal([("建議不予承保", null, true), ("建議附條件承保", "加費 20%", true)], decisions.Select(d => (d.FinalConclusion, d.Conditions, d.SawAdvice)));
+    }
+
+    [Fact]
+    public async Task Decide_ClaimCannotHaveConditions()
+    {
+        var rig = await CreateAsync();
+        var id = (await rig.Advice.GenerateAsync("CLM-2026-0001", "", new Actor("王承辦"))).Id;
+
+        await Assert.ThrowsAsync<AdviceException>(() => rig.Advice.DecideAsync(id, AdviceDecisionKind.Accepted, "同意", new Actor("王承辦"), conditions: "加費"));
     }
 
     [Fact]
@@ -460,7 +508,7 @@ public class AdviceServiceTests(PostgresFixture pg)
     {
         var rig = await CreateAsync();
         var id = (await rig.Advice.GenerateAsync("CLM-2026-0001", "", new Actor("=cmd()"))).Id;
-        await rig.Advice.DecideAsync(id, AdviceDecisionKind.Modified, "改為\"全額\",另計", new Actor("李主管"));
+        await rig.Advice.DecideAsync(id, AdviceDecisionKind.Modified, "改為\"全額\",另計", new Actor("李主管"), "建議部分賠付");
 
         var csv = AdviceCsv.Write(await rig.Advice.ListAsync(new()));
 
@@ -468,5 +516,6 @@ public class AdviceServiceTests(PostgresFixture pg)
         Assert.Contains("\"'=cmd()\"", csv);
         Assert.Contains("\"改為\"\"全額\"\",另計\"", csv);
         Assert.Contains("修改後採納", csv);
+        Assert.Contains("\"建議部分賠付\",\"\"\r\n", csv);   // 最後兩欄：最終結論、附加條件
     }
 }

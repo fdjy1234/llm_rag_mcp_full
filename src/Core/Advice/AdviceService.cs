@@ -23,6 +23,7 @@ public class AdviceService(IDbContextFactory<AppDbContext> dbFactory, ICaseSourc
     public const string Insufficient = "資料不足，無法建議";
     /// <summary>不知道保單買了哪些條款時，可能引用到沒有投保的附加條款，所以每筆建議都要提醒。</summary>
     public const string NoCoverage = "來源沒有提供承保內容，系統依險種取用全部保單條款。請確認引用的條款確實在這張保單的承保範圍內。";
+    public const string Conditional = "建議附條件承保";
     /// <summary>有的項目可以判斷、有的不行時的整案結論。</summary>
     public const string PartlyPending = "部分項目待確認";
     public const string NoClaimItems = "來源沒有提供申請項目，系統以整件申請判斷，沒有逐項列出。";
@@ -34,6 +35,9 @@ public class AdviceService(IDbContextFactory<AppDbContext> dbFactory, ICaseSourc
         Converters = { new JsonStringEnumConverter() },
         Encoder = JavaScriptEncoder.Create(UnicodeRanges.All),
     };
+
+    /// <summary>這種案件可以有的結論，建議與人員的最終結論用同一組，才能互相比較。</summary>
+    public static IReadOnlyList<string> Conclusions(CaseKind kind) => AdvicePrompt.Conclusions(kind);
 
     /// <summary>實際會送給模型的案件內容，讓人員在送出前確認沒有漏掉的個資。</summary>
     public static string Preview(CaseFile file, string notes) => AdvicePrompt.Case(file, notes.Trim());
@@ -153,17 +157,30 @@ public class AdviceService(IDbContextFactory<AppDbContext> dbFactory, ICaseSourc
         await transaction.CommitAsync();
     }
 
-    /// <summary>記錄人員的決定。只會新增；要更正就再記一筆，以最新的為準。</summary>
-    public async Task<AdviceDecision> DecideAsync(Guid adviceId, AdviceDecisionKind kind, string reason, Actor actor, CancellationToken ct = default)
+    /// <summary>
+    /// 記錄人員的決定。只會新增；要更正就再記一筆，以最新的為準。
+    /// 採納時最終結論就是建議的結論；修改或不採納時一定要指定 finalConclusion。conditions 只有附條件承保才能填，而且必填。
+    /// </summary>
+    public async Task<AdviceDecision> DecideAsync(Guid adviceId, AdviceDecisionKind kind, string reason, Actor actor,
+        string? finalConclusion = null, string? conditions = null, CancellationToken ct = default)
     {
-        reason = reason.Trim();
+        (reason, conditions) = (reason.Trim(), string.IsNullOrWhiteSpace(conditions) ? null : conditions.Trim());
         if (string.IsNullOrWhiteSpace(actor.Name)) throw new AdviceException("請填寫承辦人員姓名。");
         if (reason.Length == 0) throw new AdviceException("請填寫決定的原因。");
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        if (!await db.AdviceRecords.AnyAsync(a => a.Id == adviceId && a.Status == AdviceStatus.Completed, ct))
-            throw new AdviceException("這筆建議不存在或沒有成功產生，不能記錄決定。");
-        var decision = new AdviceDecision { AdviceId = adviceId, Kind = kind, Reason = reason, Actor = actor.Name, ActorLogin = actor.Login, ActorVerified = actor.Verified };
+        var advice = await db.AdviceRecords.Where(a => a.Id == adviceId && a.Status == AdviceStatus.Completed).Select(a => new { a.CaseKind, a.Conclusion }).FirstOrDefaultAsync(ct)
+            ?? throw new AdviceException("這筆建議不存在或沒有成功產生，不能記錄決定。");
+        var caseKind = Enum.Parse<CaseKind>(advice.CaseKind);
+        if (kind == AdviceDecisionKind.Accepted) finalConclusion = advice.Conclusion;
+        else if (finalConclusion is null || !Conclusions(caseKind).Contains(finalConclusion)) throw new AdviceException("請選擇最終結論。");
+        if (conditions is null && finalConclusion == Conditional) throw new AdviceException("附條件承保時，請填寫附加條件。");
+        if (conditions is not null && finalConclusion != Conditional) throw new AdviceException("只有附條件承保才能填寫附加條件。");
+        var decision = new AdviceDecision
+        {
+            AdviceId = adviceId, Kind = kind, Reason = reason, Actor = actor.Name, ActorLogin = actor.Login, ActorVerified = actor.Verified,
+            FinalConclusion = finalConclusion, Conditions = conditions, SawAdvice = true,
+        };
         db.AdviceDecisions.Add(decision);
         await db.SaveChangesAsync(ct);
         return decision;

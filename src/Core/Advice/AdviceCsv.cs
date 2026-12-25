@@ -11,7 +11,7 @@ public static class AdviceCsv
     private static readonly string[] Header =
     [
         "紀錄編號", "產生時間", "案件編號", "類型", "險種", "基準日", "產生人員", "產生人員帳號", "狀態", "結論", "摘要", "錯誤",
-        "條款版本", "模型供應商", "模型", "提示詞版本", "決定", "決定原因", "決定人員", "決定人員帳號", "決定時間", "逐項判斷",
+        "條款版本", "模型供應商", "模型", "提示詞版本", "決定", "決定原因", "決定人員", "決定人員帳號", "決定時間", "逐項判斷", "最終結論", "附加條件",
     ];
 
     public static string Write(IEnumerable<AdviceRecord> records)
@@ -29,9 +29,9 @@ public static class AdviceCsv
                 string.Join("；", clauses), r.ModelProvider, r.ModelName, r.PromptVersion,
             ];
             var items = string.Join("；", (result?.Items ?? []).Select(i => $"{i.Name}：{i.Verdict}"));
-            if (r.Decisions.Count == 0) Append(sb, [.. advice, "", "", "", "", "", items]);
+            if (r.Decisions.Count == 0) Append(sb, [.. advice, "", "", "", "", "", items, "", ""]);
             foreach (var d in r.Decisions)
-                Append(sb, [.. advice, d.Kind.Label(), d.Reason, d.Actor, Login(d.ActorLogin), Time(d.CreatedAt), items]);
+                Append(sb, [.. advice, d.Kind.Label(), d.Reason, d.Actor, Login(d.ActorLogin), Time(d.CreatedAt), items, d.FinalConclusion ?? "", d.Conditions ?? ""]);
         }
         return sb.ToString();
     }

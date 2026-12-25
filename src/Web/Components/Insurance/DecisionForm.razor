@@ -1,6 +1,7 @@
 @inject AdviceService Advice
 @inject CurrentUser Me
 @inject ISnackbar Snackbar
+@using System.Text.Json
 
 <section class="decision-form" aria-label="記錄決定">
     <h3>@(Record.Decisions.Count == 0 ? "記錄你的決定" : "更正決定（會新增一筆，原本的保留）")</h3>
@@ -10,6 +11,18 @@
             <MudRadio T="AdviceDecisionKind?" Value="kind" Color="Color.Primary" Dense="true">@kind.Label()</MudRadio>
         }
     </MudRadioGroup>
+    @if (_kind == AdviceDecisionKind.Accepted) { <p>最終結論：@Record.Conclusion</p> }
+    else if (_kind is not null)
+    {
+        <MudSelect T="string" @bind-Value="_final" Label="最終結論" Variant="Variant.Outlined" Class="mb-3">
+            @foreach (var conclusion in AdviceService.Conclusions(CaseKind)) { <MudSelectItem T="string" Value="conclusion">@conclusion</MudSelectItem> }
+        </MudSelect>
+    }
+    @if (Final == AdviceService.Conditional && _kind is not null)
+    {
+        <MudTextField @bind-Value="_conditions" Label="附加條件" Variant="Variant.Outlined" Lines="3" MaxLength="2000" Immediate="true"
+                      Class="mb-3" HelperText="@(_suggested.Length > 0 ? "已帶入建議條件，請依實際決定修改" : null)" />
+    }
     <MudTextField @bind-Value="_reason" Label="原因" Variant="Variant.Outlined" Lines="2" MaxLength="1000" Immediate="true"
                   HelperText="修改後採納時，請寫明改了什麼" />
     @if (_error is not null) { <div class="doc-error" role="alert">@_error</div> }
@@ -21,7 +34,15 @@
     [Parameter] public EventCallback OnSaved { get; set; }
 
     private AdviceDecisionKind? _kind;
-    private string _reason = "";
+    private string? _final;
+    private string _reason = "", _conditions = "", _suggested = "";
+
+    private CaseKind CaseKind => Enum.Parse<CaseKind>(Record.CaseKind);
+    private string? Final => _kind == AdviceDecisionKind.Accepted ? Record.Conclusion : _final;
+
+    protected override void OnInitialized() => _conditions = _suggested = Record.ResultJson is null ? ""
+        : string.Join('\n', (JsonSerializer.Deserialize<AdviceResult>(Record.ResultJson, AdviceService.Json)!.Conditions ?? []).Select(c => c.Text));
+
     private string? _error;
     private bool _saving;
 
@@ -31,8 +52,9 @@
         (_saving, _error) = (true, null);
         try
         {
-            await Advice.DecideAsync(Record.Id, kind, _reason, await Me.RequireActorAsync(UserRoles.Handler | UserRoles.Supervisor));
-            (_kind, _reason) = (null, "");
+            await Advice.DecideAsync(Record.Id, kind, _reason, await Me.RequireActorAsync(UserRoles.Handler | UserRoles.Supervisor), Final,
+                Final == AdviceService.Conditional ? _conditions : null);
+            (_kind, _final, _reason, _conditions) = (null, null, "", _suggested);
             Snackbar.Add("已保存決定", Severity.Success);
             await OnSaved.InvokeAsync();
         }

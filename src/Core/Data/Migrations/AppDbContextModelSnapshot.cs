@@ -44,8 +44,14 @@ namespace LlmRag.Core.Data.Migrations
                     b.Property<Guid>("AdviceId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("Conditions")
+                        .HasColumnType("text");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("FinalConclusion")
+                        .HasColumnType("text");
 
                     b.Property<string>("Kind")
                         .IsRequired()
@@ -55,6 +61,9 @@ namespace LlmRag.Core.Data.Migrations
                     b.Property<string>("Reason")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<bool?>("SawAdvice")
+                        .HasColumnType("boolean");
 
                     b.HasKey("Id");
 

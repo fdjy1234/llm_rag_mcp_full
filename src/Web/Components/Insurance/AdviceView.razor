@@ -34,17 +34,13 @@
         }
         @if (_result.Reasons.Count > 0)
         {
-            <h3>@(_result.Items is null ? "理由" : "整案共通的理由")</h3>
-            <ol class="advice-list">
-                @foreach (var reason in _result.Reasons)
-                {
-                    <li>
-                        @reason.Text
-                        @foreach (var number in reason.Sources) { <span class="cite" title="@SourceTitle(number)">[@number]</span> }
-                        @if (reason.Sources.Count == 0) { <span class="no-basis">無條款依據，請自行查證</span> }
-                    </li>
-                }
-            </ol>
+            <h3>@(_result.Items is not null ? "整案共通的理由" : _result.Conditions is not null ? "風險重點" : "理由")</h3>
+            @Reasons(_result.Reasons)
+        }
+        @if (_result.Conditions is { Count: > 0 } conditions)
+        {
+            <h3>建議條件</h3>
+            @Reasons(conditions)
         }
         @Items("缺少的資料", _result.Missing)
         @Items("需人工確認", _result.Confirm)
@@ -81,6 +77,8 @@
             {
                 <li>
                     <strong>@d.Kind.Label()</strong>@(i == 0 && Record.Decisions.Count > 1 ? "（最新）" : "")：@d.Reason
+                    @if (d.FinalConclusion is not null) { <div>最終結論：@d.FinalConclusion</div> }
+                    @if (d.Conditions is not null) { <div class="decision-conditions">附加條件：@d.Conditions</div> }
                     <div class="muted">@TaiwanTime.FromUtc(d.CreatedAt).ToString("yyyy-MM-dd HH:mm") · @d.Actor（@(d.ActorVerified ? d.ActorLogin : "未驗證")）</div>
                 </li>
             }
@@ -108,6 +106,18 @@
     };
 
     private string SourceTitle(int number) => _sources.FirstOrDefault(s => s.Number == number) is { } s ? $"{s.FileName} {s.Location()}\n{s.Text}" : "";
+
+    private RenderFragment Reasons(IReadOnlyList<AdviceReason> reasons) =>
+        @<ol class="advice-list">
+            @foreach (var reason in reasons)
+            {
+                <li>
+                    @reason.Text
+                    @foreach (var number in reason.Sources) { <span class="cite" title="@SourceTitle(number)">[@number]</span> }
+                    @if (reason.Sources.Count == 0) { <span class="no-basis">無條款依據，請自行查證</span> }
+                </li>
+            }
+        </ol>;
 
     private static RenderFragment Items(string title, IReadOnlyList<string> items) => items.Count == 0 ? _ => { } :
         @<text>
