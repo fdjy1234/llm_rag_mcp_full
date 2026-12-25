@@ -6,6 +6,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace LlmRag.Core.Clauses;
 
+/// <summary>兩個版本的差異。Older、Newer 是生效日。</summary>
+public record ClauseComparison(string Clause, DateOnly Older, DateOnly Newer, ClauseDiffResult Diff);
+
 /// <summary>條款與它的各個版本。新版不會取代舊版，舊案件仍依當時的版本處理。</summary>
 public class ClauseService(IDbContextFactory<AppDbContext> dbFactory, DocumentService documents)
 {
@@ -88,6 +91,37 @@ public class ClauseService(IDbContextFactory<AppDbContext> dbFactory, DocumentSe
         foreach (var clause in clauses)
             clause.Versions = versions[clause.Id].OrderByDescending(v => v.EffectiveFrom).ToList();
         return clauses;
+    }
+
+    /// <summary>某個版本與它前一版的差異；沒有前一版時為 null。</summary>
+    public async Task<ClauseComparison?> CompareWithPreviousAsync(Guid documentId, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var version = await db.Documents.AsNoTracking().Include(d => d.Clause).FirstOrDefaultAsync(d => d.Id == documentId && d.ClauseId != null, ct);
+        return version is null ? null : await CompareAsync(db, version.Clause!, version.EffectiveFrom!.Value, version.Content, ct);
+    }
+
+    /// <summary>新增之前，先看上傳的檔案與前一版差在哪裡。沒有前一版，或這個生效日已有版本（新增時會被拒絕）時為 null。</summary>
+    public async Task<ClauseComparison?> CompareUploadAsync(string line, string name, DateOnly effectiveFrom, string fileName, byte[] bytes, CancellationToken ct = default)
+    {
+        (line, name) = (line.Trim(), name.Trim());
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var clause = await db.Clauses.AsNoTracking().FirstOrDefaultAsync(c => c.Line == line && c.Name == name, ct);
+        if (clause is null || await db.Documents.AnyAsync(d => d.ClauseId == clause.Id && d.EffectiveFrom == effectiveFrom && d.Status != DocumentStatus.Failed, ct))
+            return null;
+        var content = await Task.Run(() => DocumentConverter.ToText(Path.GetFileName(fileName.Replace('\\', '/')), bytes), ct);
+        return await CompareAsync(db, clause, effectiveFrom, content, ct);
+    }
+
+    /// <summary>處理失敗的版本從來沒有生效過，不拿來比。</summary>
+    private static async Task<ClauseComparison?> CompareAsync(AppDbContext db, Clause clause, DateOnly effectiveFrom, string content, CancellationToken ct)
+    {
+        var previous = await db.Documents.AsNoTracking()
+            .Where(d => d.ClauseId == clause.Id && d.EffectiveFrom < effectiveFrom && d.Status != DocumentStatus.Failed)
+            .OrderByDescending(d => d.EffectiveFrom).Select(d => new { d.EffectiveFrom, d.Content }).FirstOrDefaultAsync(ct);
+        if (previous is null) return null;
+        var diff = await Task.Run(() => ClauseDiff.Compare(previous.Content, content), ct);
+        return new ClauseComparison($"{clause.Line}－{clause.Name}", previous.EffectiveFrom!.Value, effectiveFrom, diff);
     }
 
     public async Task<ClauseFile?> GetFileAsync(Guid documentId)

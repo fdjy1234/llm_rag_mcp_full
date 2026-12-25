@@ -65,6 +65,7 @@
                                     @if (v.Error is not null) { <div class="doc-error">@v.Error</div> }
                                 </div>
                                 <div class="doc-actions">
+                                    @if (Previous(clause, v) is not null) { <MudTooltip Text="與前一版比對"><MudIconButton Icon="@Icons.Material.Outlined.Difference" Size="Size.Small" OnClick="() => CompareAsync(v)" aria-label="@($"比對 {v.FileName} 與前一版")" /></MudTooltip> }
                                     <MudTooltip Text="檢視內容"><MudIconButton Icon="@Icons.Material.Outlined.Visibility" Size="Size.Small" OnClick="() => ViewAsync(v)" aria-label="@($"檢視 {v.FileName}")" /></MudTooltip>
                                     <MudTooltip Text="下載原始檔"><MudIconButton Icon="@Icons.Material.Outlined.Download" Size="Size.Small" Href="@($"clauses/{v.Id}/file")" download aria-label="@($"下載 {v.FileName} 的原始檔")" /></MudTooltip>
                                     @if (_canEdit) { <MudTooltip Text="刪除版本"><MudIconButton Icon="@Icons.Material.Outlined.DeleteOutline" Size="Size.Small" OnClick="() => DeleteAsync(clause, v)" aria-label="@($"刪除 {v.FileName}")" /></MudTooltip> }
@@ -138,7 +139,10 @@
             await using var stream = _file!.OpenReadStream(DocumentConverter.MaxBytes + 1);
             using var buffer = new MemoryStream();
             await stream.CopyToAsync(buffer);
-            var queued = await Service.QueueVersionAsync(_line!, _name!, _kind, DateOnly.FromDateTime(_from!.Value), _file.Name, buffer.ToArray(), await Me.RequireActorAsync(UserRoles.ClauseManager));
+            var from = DateOnly.FromDateTime(_from!.Value);
+            await Me.RequireActorAsync(UserRoles.ClauseManager);
+            if (await Service.CompareUploadAsync(_line!, _name!, from, _file.Name, buffer.ToArray()) is { } comparison && !await ConfirmAsync(comparison)) return;
+            var queued = await Service.QueueVersionAsync(_line!, _name!, _kind, from, _file.Name, buffer.ToArray(), await Me.RequireActorAsync(UserRoles.ClauseManager));
             Queue.Enqueue(queued.DocumentId);
             Snackbar.Add($"已新增「{_line}－{_name}」{_from:yyyy-MM-dd} 生效的版本，正在處理", Severity.Success);
             (_from, _file) = (null, null);
@@ -163,6 +167,25 @@
         catch (Exception ex) when (ex is ImportException or AccountException) { Snackbar.Add(ex.Message, Severity.Error); }
         finally { _saving = false; }
         await LoadAsync();
+    }
+
+    private static Document? Previous(Clause clause, Document v) =>
+        clause.Versions.FirstOrDefault(o => o.EffectiveFrom < v.EffectiveFrom && o.Status != DocumentStatus.Failed);
+
+    private static readonly DialogOptions CompareOptions = new() { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseOnEscapeKey = true, CloseButton = true };
+
+    private async Task CompareAsync(Document v)
+    {
+        if (await Service.CompareWithPreviousAsync(v.Id) is not { } comparison) { Snackbar.Add("找不到可以比對的前一版，可能剛被刪除。", Severity.Warning); return; }
+        await Dialogs.ShowAsync<ClauseDiffDialog>("與前一版比對", new DialogParameters<ClauseDiffDialog> { { x => x.Comparison, comparison } }, CompareOptions);
+    }
+
+    /// <summary>版本新增後不能覆蓋，所以存檔前先讓人看過差異。</summary>
+    private async Task<bool> ConfirmAsync(ClauseComparison comparison)
+    {
+        var dialog = await Dialogs.ShowAsync<ClauseDiffDialog>("確認改版內容",
+            new DialogParameters<ClauseDiffDialog> { { x => x.Comparison, comparison }, { x => x.Confirm, true } }, CompareOptions);
+        return await dialog.Result is { Canceled: false };
     }
 
     private Task ViewAsync(Document v) => Dialogs.ShowAsync<DocumentViewDialog>(v.FileName,

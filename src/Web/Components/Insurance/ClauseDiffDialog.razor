@@ -1,0 +1,76 @@
+<MudDialog>
+    <DialogContent>
+        <div class="doc-view clause-diff">
+            <p><strong>@Comparison.Clause</strong><br />
+                由 @Comparison.Older.ToString("yyyy-MM-dd") 生效的版本，改為 @Comparison.Newer.ToString("yyyy-MM-dd") 生效的版本</p>
+            @if (Diff.Changes.Count == 0)
+            {
+                <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined">兩版的文字完全相同@(Confirm ? "，請確認是否選錯檔案" : "")。</MudAlert>
+            }
+            else
+            {
+                <p>@Summary</p>
+                <p class="muted"><del>刪掉的字</del> <ins>新增的字</ins>　空白與換行的差異不列出。</p>
+            }
+            @foreach (var c in Diff.Changes.Take(MaxSections))
+            {
+                <section class="diff-section">
+                    <h3><span class="diff-kind">@Label(c.Kind)</span> @if (c.OldTitle is not null && c.NewTitle is not null && c.OldTitle != c.NewTitle) { <del>@c.OldTitle</del> <ins>@c.NewTitle</ins> } else { @(c.NewTitle ?? c.OldTitle) }</h3>
+                    @if (c.Kind == SectionChangeKind.Renamed) { <p class="muted">內文相同。</p> }
+                    else if (c.Parts.Count > 0)
+                    {
+                        <p class="diff-text">@for (var i = 0; i < Math.Min(c.Parts.Count, MaxParts); i++) { @Part(c.Parts[i], i == 0, i == c.Parts.Count - 1) }</p>
+                        @if (c.Parts.Count > MaxParts) { <p class="muted">這一條的改動太多，其餘請檢視兩版的全文。</p> }
+                    }
+                </section>
+            }
+            @if (Diff.Changes.Count > MaxSections) { <p class="muted">只列出前 @MaxSections 條，其餘 @(Diff.Changes.Count - MaxSections) 條請檢視兩版的全文。</p> }
+        </div>
+    </DialogContent>
+    <DialogActions>
+        @if (Confirm)
+        {
+            <MudButton OnClick="() => Dialog.Cancel()">取消</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="() => Dialog.Close()">確認並新增版本</MudButton>
+        }
+        else { <MudButton OnClick="() => Dialog.Close()">關閉</MudButton> }
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private const int MaxSections = 200, MaxParts = 400, MaxText = 3000, Context = 60;
+
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
+    [Parameter, EditorRequired] public ClauseComparison Comparison { get; set; } = default!;
+    /// <summary>新增版本之前的確認；否則只是檢視。</summary>
+    [Parameter] public bool Confirm { get; set; }
+
+    private ClauseDiffResult Diff => Comparison.Diff;
+
+    private string Summary => string.Join("、", Enum.GetValues<SectionChangeKind>().Where(k => Diff.Count(k) > 0).Select(k => $"{Label(k)} {Diff.Count(k)} 條"))
+        + $"；其餘 {Diff.UnchangedSections} 條相同。";
+
+    private static string Label(SectionChangeKind kind) => kind switch
+    {
+        SectionChangeKind.Added => "新增",
+        SectionChangeKind.Removed => "刪除",
+        SectionChangeKind.Changed => "修改",
+        _ => "只改標題或條號",
+    };
+
+    private static RenderFragment Part(DiffPart p, bool first, bool last) => p.Kind switch
+    {
+        DiffKind.Removed => @<del>@Limit(p.Text)</del>,
+        DiffKind.Added => @<ins>@Limit(p.Text)</ins>,
+        _ => @<span>@Shorten(p.Text, first, last)</span>,
+    };
+
+    private static string Limit(string text) => text.Length <= MaxText ? text : text[..MaxText] + "…（太長，其餘請檢視全文）";
+
+    /// <summary>沒有改的部分只留改動前後的幾十個字。</summary>
+    private static string Shorten(string text, bool first, bool last)
+    {
+        var (head, tail) = (first ? 0 : Context, last ? 0 : Context);
+        return text.Length <= head + tail + 20 ? text : $"{text[..head]} … {text[^tail..]}";
+    }
+}

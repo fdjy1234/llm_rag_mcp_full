@@ -21,7 +21,7 @@ public static partial class MarkdownChunker
     private const string PathSeparator = " › ";
 
     [GeneratedRegex(@"^ {0,3}(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$")]
-    private static partial Regex HeadingRegex();
+    internal static partial Regex HeadingRegex();
 
     [GeneratedRegex(@"^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$")]
     private static partial Regex ThematicBreakRegex();
@@ -89,7 +89,7 @@ public static partial class MarkdownChunker
     }
 
     /// <summary>front matter 必須從第一行的 --- 開始並有結尾的 --- 或 ...；沒有結尾就當成一般內容。</summary>
-    private static int SkipFrontMatter(string[] lines, out string? title)
+    internal static int SkipFrontMatter(string[] lines, out string? title)
     {
         title = null;
         if (lines.Length == 0 || lines[0].TrimEnd() != "---") return 0;
