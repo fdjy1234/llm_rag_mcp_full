@@ -38,6 +38,8 @@ public static class DatabaseRoles
             SELECT DISTINCT t.tgrelid::regclass::text AS "Value" FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid WHERE p.proname = 'reject_audit_change'
             """).ToListAsync(ct))
             await ExecuteAsync($"REVOKE UPDATE, DELETE ON {table} FROM {name}");
+        // 個資原文到期可以刪除，但不能修改
+        await ExecuteAsync($"""REVOKE UPDATE ON "AdviceOriginals", "DecisionOriginals" FROM {name}""");
         await transaction.CommitAsync(ct);
 
         async Task ExecuteAsync(string sql)

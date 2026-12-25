@@ -16,6 +16,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<ClauseFile> ClauseFiles => Set<ClauseFile>();
     public DbSet<AdviceRecord> AdviceRecords => Set<AdviceRecord>();
     public DbSet<AdviceDecision> AdviceDecisions => Set<AdviceDecision>();
+    public DbSet<AdviceOriginal> AdviceOriginals => Set<AdviceOriginal>();
+    public DbSet<DecisionOriginal> DecisionOriginals => Set<DecisionOriginal>();
 
     public DbSet<AppUser> Users => Set<AppUser>();
     public DbSet<SystemEvent> SystemEvents => Set<SystemEvent>();
@@ -71,6 +73,18 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         {
             e.Property(d => d.Kind).HasConversion<string>().HasMaxLength(16);
             e.HasOne(d => d.Advice).WithMany(a => a.Decisions).HasForeignKey(d => d.AdviceId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<AdviceOriginal>(e =>
+        {
+            e.HasKey(o => o.AdviceId);
+            e.HasOne(o => o.Advice).WithOne(a => a.Original).HasForeignKey<AdviceOriginal>(o => o.AdviceId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<DecisionOriginal>(e =>
+        {
+            e.HasKey(o => o.DecisionId);
+            e.HasOne(o => o.Decision).WithOne(d => d.Original).HasForeignKey<DecisionOriginal>(o => o.DecisionId).OnDelete(DeleteBehavior.Restrict);
         });
 
         b.Entity<AppUser>(e =>

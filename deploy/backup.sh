@@ -35,7 +35,7 @@ has_table() {
 # 每張表一行「名稱=筆數」；較早的版本可能還沒有某些表
 counts() {
   local t
-  for t in $APPEND_ONLY Documents ClauseFiles Users; do
+  for t in $APPEND_ONLY AdviceOriginals DecisionOriginals Documents ClauseFiles Users; do
     if has_table "$1" "$t"; then echo "$t=$(sql "$1" "SELECT count(*) FROM \"$t\"")"; fi
   done
 }

@@ -37,6 +37,8 @@ public class DatabaseRolesTests(PostgresFixture pg)
     [InlineData("""UPDATE "AdviceRecords" SET "Conclusion" = 'x'""")]
     [InlineData("""DELETE FROM "AdviceDecisions" """)]
     [InlineData("""TRUNCATE "SystemEvents" """)]
+    [InlineData("""UPDATE "AdviceOriginals" SET "Notes" = 'x'""")]
+    [InlineData("""UPDATE "DecisionOriginals" SET "Reason" = 'x'""")]
     [InlineData("""ALTER TABLE "AdviceRecords" DISABLE TRIGGER ALL""")]
     [InlineData("""DROP TRIGGER advice_records_append_only ON "AdviceRecords" """)]
     [InlineData("""CREATE OR REPLACE FUNCTION reject_audit_change() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN OLD; END'""")]

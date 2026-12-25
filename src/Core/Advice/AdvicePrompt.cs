@@ -102,6 +102,20 @@ internal static class AdvicePrompt
         return sb.ToString();
     }
 
+    /// <summary>可以永久保存的案件：標示為個資的欄位換成欄位名稱，其他文字遮蔽。條款名稱不動，判斷改版影響時要用。</summary>
+    public static CaseFile Masked(CaseFile c)
+    {
+        return c with
+        {
+            Title = Mask(c, c.Title), Summary = Mask(c, c.Summary),
+            Fields = c.Fields.Select(f => f with { Value = f.Personal ? $"〔{f.Label}〕" : Mask(c, f.Value) }).ToList(),
+            Coverage = c.Coverage is null ? null : c.Coverage with { Items = c.Coverage.Items.Select(i => new CoverageItem(Mask(c, i.Name), MaskOrNull(i.InsuredAmount), MaskOrNull(i.Deductible))).ToList() },
+            ClaimItems = c.ClaimItems?.Select(i => new ClaimItem(Mask(c, i.Name), MaskOrNull(i.Amount))).ToList(),
+        };
+
+        string? MaskOrNull(string? text) => text is null ? null : Mask(c, text);
+    }
+
     /// <summary>遮蔽個資：來源標示的內容換成欄位名稱（要完全相同），再遮蔽有固定格式的個資。其他寫法認不出來，不能取代人員自行避免輸入個資。</summary>
     public static string Mask(CaseFile c, string text)
     {

@@ -42,6 +42,7 @@ public class AccountTests(PostgresFixture pg)
     [InlineData("/accounts")]
     [InlineData("/account/password")]
     [InlineData("/audit/export.csv")]
+    [InlineData("/audit/training.jsonl")]
     [InlineData("/clauses/01a2a938-3373-7e58-a373-de6f55dc3bf5/file")]
     [InlineData("/no-such-page")]
     public async Task Everything_RequiresLogin(string url)
@@ -93,8 +94,8 @@ public class AccountTests(PostgresFixture pg)
 
     [Theory]
     [InlineData(UserRoles.Handler, "/cases", "/clauses")]
-    [InlineData(UserRoles.Supervisor, "/cases", "/audit", "/audit/export.csv", "/stats", "/clauses")]
-    [InlineData(UserRoles.Auditor, "/audit", "/audit/export.csv", "/stats", "/events", "/clauses")]
+    [InlineData(UserRoles.Supervisor, "/cases", "/audit", "/audit/export.csv", "/audit/training.jsonl", "/stats", "/clauses")]
+    [InlineData(UserRoles.Auditor, "/audit", "/audit/export.csv", "/audit/training.jsonl", "/stats", "/events", "/clauses")]
     [InlineData(UserRoles.ClauseManager, "/clauses")]
     [InlineData(UserRoles.Admin, "/accounts", "/events", "/clauses")]
     public async Task EachRole_OpensOnlyItsPages(UserRoles role, params string[] allowed)
@@ -102,7 +103,7 @@ public class AccountTests(PostgresFixture pg)
         using var app = await StartAsync();
         var client = await app.SignedInClientAsync(role);
 
-        foreach (var url in new[] { "/cases", "/audit", "/audit/export.csv", "/stats", "/events", "/accounts", "/clauses" })
+        foreach (var url in new[] { "/cases", "/audit", "/audit/export.csv", "/audit/training.jsonl", "/stats", "/events", "/accounts", "/clauses" })
         {
             var response = await client.GetAsync(url);
             Assert.True(allowed.Contains(url) == (response.RequestMessage!.RequestUri!.AbsolutePath == url), $"{role} {url}");

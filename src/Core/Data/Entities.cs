@@ -95,7 +95,10 @@ public class ClauseFile
 
 public enum AdviceStatus { Completed, Failed }
 
-/// <summary>一次建議的完整紀錄。只能新增：資料庫觸發器會拒絕修改與刪除。</summary>
+/// <summary>
+/// 一次建議的完整紀錄。只能新增：資料庫觸發器會拒絕修改與刪除。
+/// 因為無法移除，CaseJson、Notes 與 ResultJson 存的是遮蔽個資的版本，原文在 Original；AdviceService 讀出來時會換回原文。
+/// </summary>
 public class AdviceRecord
 {
     public Guid Id { get; set; } = Guid.CreateVersion7();
@@ -127,7 +130,22 @@ public class AdviceRecord
     public string Conclusion { get; set; } = "";
     public string? ResultJson { get; set; }
     public int DurationMs { get; set; }
+    /// <summary>個資原文是否分開存放。之前的紀錄直接存原文，一律是 null，不回填。</summary>
+    public bool? PersonalDataSeparated { get; set; }
+    public AdviceOriginal? Original { get; set; }
+    /// <summary>原文已依保存期限刪除，只剩遮蔽版。讀取時要一併載入 Original 才正確。</summary>
+    public bool OriginalDeleted => PersonalDataSeparated == true && Original is null;
     public List<AdviceDecision> Decisions { get; set; } = [];
+}
+
+/// <summary>建議紀錄的個資原文。可以刪除，不能修改。</summary>
+public class AdviceOriginal
+{
+    public Guid AdviceId { get; set; }
+    public AdviceRecord Advice { get; set; } = null!;
+    public string CaseJson { get; set; } = "";
+    public string Notes { get; set; } = "";
+    public string? ResultJson { get; set; }
 }
 
 public enum AdviceDecisionKind { Accepted, Modified, Rejected }
@@ -151,6 +169,17 @@ public class AdviceDecision
     public string? Conditions { get; set; }
     /// <summary>做決定前是否已看過 AI 的建議。目前的流程一定先看；日後用決定訓練模型時，要靠它分辨人員是否受到建議影響。</summary>
     public bool? SawAdvice { get; set; }
+    /// <summary>原因或附加條件含有認得出的個資時才有；Reason 與 Conditions 是遮蔽版。</summary>
+    public DecisionOriginal? Original { get; set; }
+}
+
+/// <summary>決定的個資原文。可以刪除，不能修改。</summary>
+public class DecisionOriginal
+{
+    public Guid DecisionId { get; set; }
+    public AdviceDecision Decision { get; set; } = null!;
+    public string Reason { get; set; } = "";
+    public string? Conditions { get; set; }
 }
 
 [Flags]

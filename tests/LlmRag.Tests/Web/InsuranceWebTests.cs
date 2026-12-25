@@ -73,6 +73,13 @@ public class InsuranceWebTests(PostgresFixture pg)
         Assert.Equal(ImportOutcome.Created, document.Outcome);
         Assert.True(await Get<DocumentService>().DeleteAsync((await Get<DocumentService>().ListAsync()).Single(d => d.FileName == "手冊.md").Id));
 
+        await using (var db = Get<Microsoft.EntityFrameworkCore.IDbContextFactory<AppDbContext>>().CreateDbContext())
+        {
+            db.AdviceRecords.Add(new() { CaseNo = "OLD", CaseKind = "Claim", CaseJson = "{}", CreatedAt = DateTime.UtcNow.AddDays(-40), Original = new() });
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(1, await Get<PersonalDataRetention>().PurgeAsync(30));   // 到期的原文可以刪
+
         var client = await app.SignedInClientAsync();   // 建帳號、換密碼、登入、寫入系統事件與登入金鑰
         foreach (var page in new[] { "/cases/CLM-2026-0001", "/clauses", "/ask", "/audit", "/stats", "/events", "/accounts" }) await HtmlAsync(client, page);
     }
@@ -86,6 +93,12 @@ public class InsuranceWebTests(PostgresFixture pg)
 
         Assert.Contains("建議賠付", await client.GetStringAsync("/audit/export.csv?caseNo=0001"));
         Assert.DoesNotContain("建議賠付", await client.GetStringAsync("/audit/export.csv?caseNo=9999"));
+        var training = await client.GetAsync("/audit/training.jsonl?caseNo=0001");
+        Assert.Equal((HttpStatusCode.OK, ""), (training.StatusCode, await training.Content.ReadAsStringAsync()));   // 還沒有決定
+        using (var scope = app.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<AdviceService>().DecideAsync(record.Id, AdviceDecisionKind.Accepted, "同意", new Actor("王承辦"));
+        Assert.Contains("\"finalConclusion\":\"建議賠付\"", await client.GetStringAsync("/audit/training.jsonl?caseNo=0001"));
+        Assert.Contains("匯出微調資料", await HtmlAsync(client, "/events"));
         Assert.Contains("三千元", await client.GetStringAsync($"/clauses/{record.DocumentIds[0]}/file"));
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/clauses/{Guid.NewGuid()}/file")).StatusCode);
     }

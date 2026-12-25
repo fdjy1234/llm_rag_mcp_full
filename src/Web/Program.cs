@@ -37,6 +37,8 @@ builder.Services.AddScoped<ClauseService>();
 builder.Services.AddCaseSource();
 builder.Services.AddScoped<AdviceService>();
 builder.Services.AddScoped<AdviceStatsService>();
+builder.Services.AddSingleton<PersonalDataRetention>();
+builder.Services.AddHostedService<RetentionWorker>();
 builder.Services.AddScoped<OutdatedAdviceService>();
 builder.Services.AddSingleton<ImportQueue>();
 builder.Services.AddHostedService<ImportWorker>();
