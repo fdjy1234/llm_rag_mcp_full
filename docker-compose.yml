@@ -14,17 +14,29 @@ services:
       retries: 10
     restart: unless-stopped
 
-  web:
+  # 每次啟動先用管理帳號升級資料庫、設定網站帳號的權限，完成就結束
+  migrate:
     build: .
+    command: ["migrate"]
     depends_on:
       db:
         condition: service_healthy
+    environment:
+      ConnectionStrings__Owner: Host=db;Port=5432;Database=llmrag;Username=postgres;Password=${POSTGRES_PASSWORD:-postgres}
+      ConnectionStrings__Default: &app-db Host=db;Port=5432;Database=llmrag;Username=llmrag_app;Password=${POSTGRES_APP_PASSWORD:-llmrag_app}
+    restart: "no"
+
+  web:
+    build: .
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     ports:
       - "127.0.0.1:8080:8080"   # 只開放本機；要給其他機器用，請先在前面加上 HTTPS
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment:
-      ConnectionStrings__Default: Host=db;Port=5432;Database=llmrag;Username=postgres;Password=${POSTGRES_PASSWORD:-postgres}
+      ConnectionStrings__Default: *app-db   # 權限較低的帳號，不能改資料表結構，也不能修改或刪除查核紀錄
       Ollama__Url: http://host.docker.internal:11434
       Ollama__ChatModel: ${OLLAMA_CHAT_MODEL:-qwen3:30b-a3b}
       Ollama__EmbeddingModel: ${OLLAMA_EMBEDDING_MODEL:-bge-m3}

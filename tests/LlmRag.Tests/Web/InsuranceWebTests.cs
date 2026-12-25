@@ -8,15 +8,16 @@ using LlmRag.Core.Rag;
 using LlmRag.Tests.Support;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Npgsql;
 
 namespace LlmRag.Tests.Web;
 
 [Collection("postgres")]
 public class InsuranceWebTests(PostgresFixture pg)
 {
-    private async Task<(TestAppFactory App, AdviceRecord Record)> StartWithAdviceAsync()
+    private async Task<(TestAppFactory App, AdviceRecord Record)> StartWithAdviceAsync(string? connectionString = null)
     {
-        var (_, cs) = await TestDb.CreateAsync(pg);
+        var cs = connectionString ?? (await TestDb.CreateAsync(pg)).ConnectionString;
         var app = new TestAppFactory(cs, new FakeEmbedder(), services =>
         {
             services.RemoveAll<ModelGateway>();
@@ -50,6 +51,30 @@ public class InsuranceWebTests(PostgresFixture pg)
         Assert.Contains("舊版，仍用於基準日較早的案件", await HtmlAsync(client, "/clauses"));
         Assert.Contains("人員尚未決定", await HtmlAsync(client, "/audit"));
         Assert.DoesNotContain("2025-01-01 生效", await HtmlAsync(client, "/ask"));   // 條款版本不在作業文件清單
+    }
+
+    /// <summary>正式部署時網站用權限較低的資料庫帳號，所有功能都要能用。</summary>
+    [Fact]
+    public async Task WholeSite_WorksWithTheRestrictedDatabaseAccount()
+    {
+        var (owner, cs) = await TestDb.CreateAsync(pg);
+        var role = "site_" + Guid.NewGuid().ToString("N")[..12];
+        await using (var db = owner.CreateDbContext()) await DatabaseRoles.GrantAsync(db, role, "site-password");
+        var (app, record) = await StartWithAdviceAsync(new NpgsqlConnectionStringBuilder(cs) { Username = role, Password = "site-password" }.ConnectionString);
+        using var _app = app;
+        using var scope = app.Services.CreateScope();
+        T Get<T>() where T : notnull => scope.ServiceProvider.GetRequiredService<T>();
+
+        Assert.Equal(AdviceStatus.Completed, record.Status);
+        await Get<AdviceService>().DecideAsync(record.Id, AdviceDecisionKind.Accepted, "同意", new Actor("王承辦"));
+        var unused = (await Get<ClauseService>().ListAsync()).SelectMany(c => c.Versions).First(v => v.Id != record.DocumentIds[0]);
+        Assert.True(await Get<ClauseService>().DeleteVersionAsync(unused.Id, new Actor("條管")));
+        var document = await Get<DocumentService>().ImportAsync("手冊.md", "內容"u8.ToArray());
+        Assert.Equal(ImportOutcome.Created, document.Outcome);
+        Assert.True(await Get<DocumentService>().DeleteAsync((await Get<DocumentService>().ListAsync()).Single(d => d.FileName == "手冊.md").Id));
+
+        var client = await app.SignedInClientAsync();   // 建帳號、換密碼、登入、寫入系統事件與登入金鑰
+        foreach (var page in new[] { "/cases/CLM-2026-0001", "/clauses", "/ask", "/audit", "/stats", "/events", "/accounts" }) await HtmlAsync(client, page);
     }
 
     [Fact]

@@ -116,7 +116,7 @@ docker compose up --build
 需要注意：
 
 - 來源系統標示為個資的欄位不會送給模型，文字中出現相同內容時也會遮蔽；身分證字號、電話、電子郵件、卡號、車牌與門牌號碼會依格式自動遮蔽。產生建議前可以查看實際會送出的案件內容。摘要或補充說明裡**姓名、生日、銀行帳號與其他寫法無法辨識**，改用雲端模型前須先與法遵、資安確認。
-- 資料庫觸發器會拒絕修改或刪除查核紀錄，但資料庫管理員仍可停用觸發器，正式環境要搭配權限控管與備份。
+- 查核紀錄有兩層保護：網站的資料庫帳號沒有修改或刪除的權限，也不能停用觸發器；觸發器則會拒絕任何帳號的修改與刪除。但資料庫的**管理帳號**仍可停用觸發器，密碼只能交給少數人保管。
 - 有登入功能之前的紀錄，人員姓名是自行填寫的，會標示「未驗證」。
 
 ## 更換聊天模型
@@ -142,7 +142,9 @@ LLM_API_KEY=金鑰
 
 | 變數 | 預設 | 說明 |
 |---|---|---|
-| `ConnectionStrings__Default` | 見 compose | PostgreSQL 連線字串 |
+| `ConnectionStrings__Default` | 見 compose | 網站的 PostgreSQL 連線字串，正式環境用權限較低的帳號，見[資料庫帳號](#資料庫帳號) |
+| `POSTGRES_PASSWORD` | `postgres` | 資料庫管理帳號的密碼，只給 `migrate` 與 `backup` 使用。只在第一次建立資料庫時生效 |
+| `POSTGRES_APP_PASSWORD` | `llmrag_app` | 網站帳號的密碼，改了之後重新執行 `docker compose up -d` 就會更新。兩個密碼都不要含分號或引號 |
 | `Ollama__Url` | `http://localhost:11434` | Ollama 位址（compose 內為 `http://host.docker.internal:11434`） |
 | `Ollama__ChatModel` | `qwen3:30b-a3b` | 聊天模型（需支援 tools） |
 | `Ollama__EmbeddingModel` | `bge-m3` | 向量模型（1024 維；換模型要重建資料庫） |
@@ -189,9 +191,29 @@ setx OLLAMA_HOST 0.0.0.0
 - **Word**：依標題樣式與自動編號（Word 自動產生的「第一條」）還原標題，表格轉成 Markdown 表格。Word 檔本身沒有頁碼資訊，引用時顯示第幾段。
 - **限制**：沒有文字層的掃描檔會被退回並說明原因，請先用 OCR 軟體處理；部分頁面是掃描影像時，會在該頁標明沒讀到。不支援舊版 `.doc`。PDF 的表格只保留每一列的文字，不還原欄位。
 
+## 資料庫帳號
+
+| 帳號 | 誰使用 | 可以做的事 |
+|---|---|---|
+| 管理帳號（`postgres`） | `migrate`、`backup` | 升級資料表、備份與還原 |
+| 網站帳號（`llmrag_app`） | `web` | 讀寫資料；查核紀錄與系統事件只能讀取和新增；不能改資料表結構 |
+
+`docker compose up` 會先執行 `migrate`：用管理帳號升級資料庫、建立網站帳號並設定權限，完成後才啟動網站。網站的環境變數裡沒有管理帳號的密碼。
+
+- **從舊版升級**：先[備份](#備份與還原)，再執行 `docker compose up -d --build`。資料不變，網站會自動改用新的帳號。正式環境請在 `.env` 設定 `POSTGRES_APP_PASSWORD`。
+- **不用 Compose 部署**：每次升級或還原之後，先用管理帳號執行一次 `migrate`，再啟動網站：
+
+```powershell
+$env:ConnectionStrings__Owner = "Host=…;Database=llmrag;Username=管理帳號;Password=…"
+$env:ConnectionStrings__Default = "Host=…;Database=llmrag;Username=llmrag_app;Password=…"
+dotnet LlmRag.Web.dll migrate
+```
+
+- 直接用管理帳號執行網站仍然可行，本機開發就是這樣；正式環境這麼做時，啟動紀錄會出現警告。
+
 ## 資料庫結構
 
-啟動時會自動把資料庫升級到最新結構並保留資料，包含早期沒有 migration 紀錄的版本。更新前建議先[備份](#備份與還原)。修改資料模型後新增 migration：
+啟動時會自動把資料庫升級到最新結構（Compose 由 `migrate` 執行）並保留資料，包含早期沒有 migration 紀錄的版本。更新前建議先[備份](#備份與還原)。修改資料模型後新增 migration：
 
 ```powershell
 dotnet ef migrations add 名稱 --project src/Core --startup-project src/Web -o Data/Migrations

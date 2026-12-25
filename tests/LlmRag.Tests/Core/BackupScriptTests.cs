@@ -79,6 +79,25 @@ public class BackupScriptTests : IAsyncLifetime
         Assert.Equal("2", (await ShellAsync($"psql -d {kept} -Atc 'SELECT count(*) FROM \"AdviceRecords\"'")).Output.Trim());
     }
 
+    /// <summary>換一台機器時，網站的資料庫帳號還不存在；還原後由 migrate 重新設定。</summary>
+    [Fact]
+    public async Task Restore_WorksWithoutTheAppAccount_AndPermissionsCanBeSetAgain()
+    {
+        await using (var db = _factory.CreateDbContext()) await DatabaseRoles.GrantAsync(db, "site", "pw");
+        await AddAdviceAsync("C1");
+        var file = await BackupAsync();
+        var dropped = await ShellAsync("psql -v ON_ERROR_STOP=1 -c 'DROP OWNED BY site' -c 'DROP ROLE site'");
+        Assert.True(dropped.Ok, dropped.Output);
+
+        var (ok, output) = await RunAsync($"restore {file}");
+
+        Assert.True(ok, output);
+        await using (var db = _factory.CreateDbContext()) await DatabaseRoles.GrantAsync(db, "site", "pw");
+        const string asSite = "PGUSER=site PGPASSWORD=pw psql -h localhost -At";
+        Assert.Equal("1", (await ShellAsync($"{asSite} -c 'SELECT count(*) FROM \"AdviceRecords\"'")).Output.Trim());
+        Assert.Contains("permission denied", (await ShellAsync($"{asSite} -c 'DELETE FROM \"AdviceRecords\"'")).Output);
+    }
+
     [Fact]
     public async Task Restore_IsRefused_WhileInUseOrWhenTheFileIsDamaged()
     {

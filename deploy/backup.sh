@@ -63,11 +63,12 @@ try_guard() {
 
 drop_scratch() { dropdb --if-exists --force "$SCRATCH" 2>/dev/null || true; }
 
-# 還原到暫時的資料庫。任何一個錯誤都算失敗，不留半套資料
+# 還原到暫時的資料庫。任何一個錯誤都算失敗，不留半套資料。
+# 不還原帳號權限：換一台機器時網站的帳號可能還不存在，由 migrate 重新設定
 load_scratch() {
   drop_scratch
   createdb -T template0 "$SCRATCH"
-  pg_restore --exit-on-error --no-owner -d "$SCRATCH" "$1" || return 1
+  pg_restore --exit-on-error --no-owner --no-privileges -d "$SCRATCH" "$1" || return 1
   check_guard "$SCRATCH" && try_guard "$SCRATCH"
 }
 
@@ -129,7 +130,7 @@ restore() {
   now=$(counts "$DB"); kept="${DB}_before_$(date +%Y%m%d_%H%M%S)"
   # 兩個改名在同一個交易裡，要嘛都成功，要嘛都沒發生
   sql postgres "BEGIN; ALTER DATABASE \"$DB\" RENAME TO \"$kept\"; ALTER DATABASE \"$SCRATCH\" RENAME TO \"$DB\"; COMMIT" || die "無法切換資料庫，現有資料沒有改變"
-  say "已還原 $1"
+  say "已還原 $1；請執行 docker compose up -d web，它會先重新設定網站帳號的權限"
   say "建議紀錄：還原前 $(value "$now" AdviceRecords | grep . || echo 0) 筆，還原後 $(value "$(counts "$DB")" AdviceRecords) 筆"
   say "原本的資料庫保留為 $kept，確認不需要後可用 dropdb $kept 刪除"
 }
