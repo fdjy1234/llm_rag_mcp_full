@@ -1,4 +1,3 @@
-using System.Text.Json.Serialization;
 using LlmRag.Core.Advice;
 using LlmRag.Core.Cases;
 using LlmRag.Core.Clauses;
@@ -23,9 +22,6 @@ builder.Services.AddMudServices(config =>
     config.SnackbarConfiguration.VisibleStateDuration = 4000;
 });
 
-// API 的 JSON：列舉以字串輸出（例如 "Created"）
-builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
-
 // 資料庫：連線字串在「第一次使用時」才讀取，讓測試與 Docker 的環境變數都能覆寫
 builder.Services.AddDbContextFactory<AppDbContext>((sp, options) =>
     options.UseLlmRagPostgres(sp.GetRequiredService<IConfiguration>().GetConnectionString("Default")
@@ -43,7 +39,6 @@ builder.Services.AddScoped<OutdatedAdviceService>();
 builder.Services.AddSingleton<ImportQueue>();
 builder.Services.AddHostedService<ImportWorker>();
 builder.Services.AddSingleton<ConversationStore>();
-builder.Services.AddSingleton<IMcpToolProvider, McpToolProvider>();   // 整個應用共用一個 MCP Server 子行程
 builder.Services.AddScoped<ChatService>();
 builder.Services.AddSingleton<SystemStatusService>();
 
@@ -64,18 +59,14 @@ if (!app.Environment.IsDevelopment())
 }
 app.UseContentSecurityPolicy();
 app.UseCrossSiteProtection();
-// 只有網頁（非 /api）的 404 才轉到 not-found 頁面；API 要保持原本的狀態碼與方法
-app.UseWhen(ctx => !ctx.Request.Path.StartsWithSegments("/api"),
-    branch => branch.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true));
+app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
 
 app.UseAuthentication();
-app.UseDocumentsApiKey();
 app.UseAuthorization();
 app.UsePasswordChange();
 app.UseAntiforgery();
 
 app.MapStaticAssets().AllowAnonymous();   // 登入頁也需要樣式與腳本
-app.MapDocumentsApi();
 app.MapInsuranceDownloads();
 app.MapPost(SignIn.LogoutPath, async (HttpContext context, [FromForm] string? _) =>   // 收表單才會檢查防偽 token
 {

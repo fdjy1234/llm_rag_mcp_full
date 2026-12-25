@@ -17,15 +17,7 @@ public sealed class TestAppFactory(string connectionString, FakeEmbedder embedde
 {
     public FakeEmbedder Embedder { get; } = embedder;
 
-    public const string ApiKey = "test-key";
     public const string Password = "correct horse battery";
-
-    /// <summary>測試用的 client 預設帶 API 金鑰；網頁仍要另外登入。</summary>
-    protected override void ConfigureClient(HttpClient client)
-    {
-        base.ConfigureClient(client);
-        client.DefaultRequestHeaders.Add("X-Api-Key", ApiKey);
-    }
 
     /// <summary>建立擁有指定角色的帳號，並經由真正的登入表單登入。</summary>
     public async Task<HttpClient> SignedInClientAsync(UserRoles roles = UserService.AllRoles, string login = "user")
@@ -57,7 +49,6 @@ public sealed class TestAppFactory(string connectionString, FakeEmbedder embedde
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("ConnectionStrings:Default", connectionString);
-        builder.UseSetting("DOCUMENTS_API_KEY", ApiKey);
         builder.UseSetting("Ollama:Url", "http://127.0.0.1:1");   // 測試不要碰到真的 Ollama
         builder.ConfigureTestServices(services =>
         {

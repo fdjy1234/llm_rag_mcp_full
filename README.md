@@ -1,48 +1,54 @@
-# 本機 AI 知識助理（Ollama · RAG · MCP）
+# 核保理賠助理
 
-用 .NET 10 把三樣技術串在一起的完整範例：**本機 LLM（Ollama）** 負責思考與回答，**RAG** 讓它依據你上傳的 PDF、Word、`.md`、`.txt` 文件作答並標示來源（PDF 標到頁碼），**MCP** 讓它呼叫外部工具（其中一組工具會再去呼叫遠端 Web API）。介面是 Blazor + MudBlazor，資料存在 PostgreSQL（pgvector），重啟後不會消失。
+協助產物保險公司的核保與理賠人員：依案件適用的條款版本提出建議，並保存日後查核所需的紀錄。**系統只提供資訊，決定由人員負責。**
 
-不熟悉這個系統的人，可以先用瀏覽器打開 [`docs/intro/index.html`](docs/intro/index.html)：互動式的系統介紹，不需要啟動任何服務。
+- **案件建議**：從核保理賠系統帶入案件，依基準日選用條款版本，建議附上依據的條文。
+- **查核紀錄**：每筆建議與人員決定都保存，只能新增，不能修改或刪除。
+- **條款問答**：用聊天查詢今天有效的條款與作業文件，回答附來源。
+
+以 .NET 10、Blazor（MudBlazor）、PostgreSQL（pgvector）與本機模型（Ollama）製作。
+
+不熟悉這個系統的人，可以先用瀏覽器打開 [`docs/intro/index.html`](docs/intro/index.html)：互動式的系統介紹，不需要啟動任何服務。架構方向與待討論的事項見 [`docs/superpowers/specs/2026-12-25-two-workflows-design.md`](docs/superpowers/specs/2026-12-25-two-workflows-design.md)。
 
 ## 架構
 
 ```mermaid
 flowchart TB
-    Browser["瀏覽器<br/>知識庫 / MCP 工具 / 聊天"]
+    Browser["瀏覽器"]
+    Core["核保理賠系統<br/>（唯讀；未設定時用虛構案件）"]
 
     subgraph Docker["Docker Compose"]
         subgraph Web["web 容器（ASP.NET Core + Blazor Server，:8080）"]
-            Chat["ChatService<br/>qwen3 + 工具呼叫迴圈（串流輸出）"]
-            Api["REST API<br/>/api/documents、/api/search"]
-            Docs["DocumentService<br/>轉成文字 → 切段 → bge-m3 向量化"]
+            Advice["AdviceService<br/>選條款版本 → 找段落 → 檢查 → 存紀錄"]
+            Chat["ChatService<br/>條款問答"]
             Search["SearchService<br/>向量 + 關鍵字搜尋 → RRF 合併排序"]
-            Mcp["MCP Server（子行程）<br/>list_documents / read_document / search_documents<br/>get_weather / get_current_time"]
+            Docs["ClauseService、DocumentService<br/>轉成文字 → 切段 → 向量化"]
+            Gateway["ModelGateway<br/>聊天模型的唯一出口，決定個資怎麼處理"]
         end
         Db[("PostgreSQL + pgvector")]
     end
 
     Ollama["Ollama（主機上，不在 Docker 裡）<br/>qwen3 聊天 / bge-m3 embedding"]
-    Meteo["Open-Meteo<br/>天氣與地理編碼 API"]
 
-    Browser -->|提問| Chat
-    Browser -->|上傳與管理文件| Docs
-    Chat -->|內建工具 search_knowledge| Search
-    Chat <-->|MCP · stdio| Mcp
-    Mcp -->|HTTP| Api
-    Mcp -->|HTTPS| Meteo
-    Api --> Docs
-    Api --> Search
+    Browser --> Advice
+    Browser --> Chat
+    Browser -->|上傳條款與文件| Docs
+    Advice -->|讀取案件| Core
+    Advice --> Search
+    Chat --> Search
+    Advice --> Gateway
+    Chat --> Gateway
+    Gateway -->|聊天| Ollama
+    Advice -->|查核紀錄| Db
+    Chat -->|對話紀錄| Db
     Docs --> Db
     Search --> Db
-    Chat -->|對話紀錄| Db
-    Chat -->|聊天| Ollama
     Docs -->|embedding| Ollama
     Search -->|embedding| Ollama
 ```
 
 - Ollama **不在 Docker 裡**，執行在主機上；容器透過 `host.docker.internal:11434` 連它。
-- MCP Server 是 Web 啟動的子行程（stdio）。它本身不碰資料庫，而是透過 **遠端 Web API** 取得資料，所以日後把文件 API 換成別台機器也只要改網址。
-- 聊天時模型有兩種取得文件的方式：內建工具 `search_knowledge`（直接查資料庫），以及 MCP 的 `search_documents`（經 API 繞一圈）。
+- 送往聊天模型的內容一律經過 `ModelGateway`，呼叫端要先說明資料種類。哪種模型可以收到哪些資料寫在同一張表（`PersonalDataPolicy`），目前照原有行為：案件一律遮蔽，條款問答不遮蔽。
 
 ## 前置需求
 
@@ -54,7 +60,7 @@ ollama pull qwen3:30b-a3b
 ollama pull bge-m3
 ```
 
-> 硬體不夠跑 30B 模型時，可改用較小的模型，例如 `qwen3:8b`，並設定環境變數 `Ollama__ChatModel`（見下表）。需要支援工具呼叫（tools）的模型才能使用 MCP / 知識庫搜尋。
+> 硬體不夠跑 30B 模型時，可改用較小的模型，例如 `qwen3:8b`，並設定環境變數 `Ollama__ChatModel`（見下表）。條款問答需要支援工具呼叫（tools）的模型。
 
 ## 啟動（Docker）
 
@@ -66,6 +72,8 @@ docker compose up --build
 
 第一次開啟時會要求建立第一個帳號，它擁有全部角色，既有的聊天紀錄也會歸給它。**請在讓其他人連得到之前先完成這一步。**
 
+> compose 只把 8080 開放給本機（`127.0.0.1`）。要讓其他機器連線，請在前面加上 HTTPS，否則密碼與登入 cookie 會以明文傳送。其他網站經由瀏覽器送來的操作會被拒絕（403），`Host` 不在 `AllowedHosts` 的請求也會被拒絕（400）。
+
 ### 帳號與角色
 
 | 角色 | 可以做的事 |
@@ -73,26 +81,23 @@ docker compose up --build
 | 承辦 | 查看案件、產生建議、記錄決定 |
 | 主管 | 同承辦，並可查詢與匯出所有查核紀錄、查看成效統計 |
 | 稽核 | 查詢與匯出查核紀錄、查看成效統計與系統事件 |
-| 條款管理 | 新增、刪除條款版本；管理知識庫文件 |
+| 條款管理 | 新增、刪除條款版本；管理作業文件 |
 | 系統管理 | 管理帳號、查看系統事件 |
 
-所有人都能聊天與檢視條款，聊天紀錄只有本人看得到。新帳號與重設密碼會產生暫時密碼，第一次登入必須更換；密碼連續錯 5 次會鎖定 15 分鐘。帳號只能停用、不能刪除，停用後立即不能再執行任何動作。帳號、登入與條款異動都記在「系統事件」，只能新增。
+所有人都能使用條款問答與檢視條款，對話紀錄只有本人看得到。新帳號與重設密碼會產生暫時密碼，第一次登入必須更換；密碼連續錯 5 次會鎖定 15 分鐘。帳號只能停用、不能刪除，停用後立即不能再執行任何動作。帳號、登入與條款異動都記在「系統事件」，只能新增。
 
-### 使用方式
+### 第一次試用
 
-1. 左邊「知識庫」：把 PDF、Word（`.docx`）、`.md` 或 `.txt` 拖進虛線框（或點擊選檔，可多選；PDF 與 Word 上限 20 MB，文字檔 2 MB）。文件在背景處理並顯示進度，可以離開頁面，重新啟動也會接著做。可先試 `docs/sample/` 裡的兩份範例文件。
-2. 狀態變成「就緒」後，右邊「聊天」就能依文件回答。試試：
-   - 「未拆封商品退貨期限幾天？」→ 呼叫 `搜尋知識庫`，答出 23 天並列出引用來源
-   - 「知識庫裡有哪些文件？」→ 呼叫 MCP 的 `list_documents`
-   - 「台中現在天氣如何？」→ 呼叫 MCP 的 `get_weather`
-3. 工具呼叫會以可展開的卡片顯示（參數與結果），回答下方可展開「引用來源」。
-4. 同名文件再上傳：內容相同會略過，內容不同會取代舊版。新版處理完成前搜尋仍使用舊版；處理失敗（例如 Ollama 沒開）會保留舊版並顯示原因。
+1. 用有「條款管理」角色的帳號打開「條款」，按「載入虛構範例」，等狀態變成就緒。
+2. 打開「案件建議」，選一個虛構案件，產生建議並記錄決定。
+3. 打開「條款問答」，詢問「汽車車體損失保險的自負額是多少？」。回答下方可展開引用來源。
 
-也可以用 API 上傳（要先設定 `DOCUMENTS_API_KEY`）：
+### 條款問答與作業文件
 
-```powershell
-curl.exe -H "X-Api-Key: 你設定的金鑰" -F "file=@docs/sample/退貨與退款政策.md" http://localhost:8080/api/documents
-```
+- 搜尋範圍是**今天有效**的條款與作業文件。處理個案請用「案件建議」，才會選用當時的條款並留下紀錄。
+- **這裡的內容不會遮蔽個資，也不寫入查核紀錄**，請不要輸入客戶的個人資料。
+- 作業手冊等文件在同一頁左邊上傳：PDF、Word（`.docx`）、`.md` 或 `.txt`，可多選；PDF 與 Word 上限 20 MB，文字檔 2 MB。文件在背景處理，重新啟動也會接著做。可先試 `docs/sample/` 裡的兩份虛構手冊。
+- 同名文件再上傳：內容相同會略過，內容不同會取代舊版。新版處理完成前仍使用舊版；處理失敗會保留舊版並顯示原因。
 
 ## 案件建議（產險核保與理賠）
 
@@ -112,35 +117,9 @@ curl.exe -H "X-Api-Key: 你設定的金鑰" -F "file=@docs/sample/退貨與退�
 - 資料庫觸發器會拒絕修改或刪除查核紀錄，但資料庫管理員仍可停用觸發器，正式環境要搭配權限控管與備份。
 - 有登入功能之前的紀錄，人員姓名是自行填寫的，會標示「未驗證」。
 
-## MCP 工具
-
-| 工具 | 說明 | 資料來源 |
-|---|---|---|
-| `list_documents` | 列出知識庫文件 | Web `GET /api/documents` |
-| `read_document` | 讀取單份文件全文（過長會截斷） | Web `GET /api/documents/{id}` |
-| `search_documents` | 語意＋關鍵字搜尋 | Web `GET /api/search` |
-| `get_weather` | 查某城市目前天氣 | Open-Meteo（免 API key） |
-| `get_current_time` | 取得目前時間 | 本機時鐘 |
-
-遠端呼叫都有逾時與重試；失敗時工具會回傳「錯誤：…」讓模型能向使用者說明，而不是整個聊天中斷。刻意**不提供**「呼叫任意網址」的通用工具，避免模型被誘導去打內網位址。
-
-## REST API
-
-| 方法 | 路徑 | 說明 |
-|---|---|---|
-| GET | `/api/documents` | 文件清單 |
-| GET | `/api/documents/{id}` | 單份文件（含全文） |
-| POST | `/api/documents` | 上傳（multipart 欄位 `file`），處理完才回應。201 新增、200 更新或未變更、400 格式不符、503 處理失敗 |
-| DELETE | `/api/documents/{id}` | 刪除；已用於案件建議的條款版本回 409 |
-| GET | `/api/search?q=&topK=` | 搜尋 |
-
-> `/api` 一律要帶 `X-Api-Key` 標頭，否則回 401。要從外部程式呼叫時，先設定 `DOCUMENTS_API_KEY`；沒有設定時，系統每次啟動產生一把只有內建 MCP Server 知道的金鑰。持有金鑰等於可以讀寫整個知識庫，請妥善保管。
->
-> 其他網站經由瀏覽器送來的請求會被拒絕（403），`Host` 不是本機名稱的請求也會被拒絕（400）。compose 只把 8080 開放給本機（`127.0.0.1`）；要讓其他機器連線，請在前面加上 HTTPS，否則密碼與登入 cookie 會以明文傳送。
-
 ## 更換聊天模型
 
-聊天與案件建議預設使用本機 Ollama，可以改用任何 OpenAI 相容端點（OpenAI、Azure OpenAI 的 `/openai/v1`、vLLM、公司內部閘道）。在 `.env` 設定後重新啟動：
+條款問答與案件建議預設使用本機 Ollama，可以改用任何 OpenAI 相容端點（OpenAI、Azure OpenAI 的 `/openai/v1`、vLLM、公司內部閘道）。在 `.env` 設定後重新啟動：
 
 ```
 LLM_PROVIDER=openai
@@ -151,7 +130,7 @@ LLM_API_KEY=金鑰
 
 - 模型不接受 `temperature` 參數時（部分推理模型），再加上 `LLM_OMIT_TEMPERATURE=true`。
 - 設定不完整時系統會拒絕啟動，原因在 `docker compose logs web`。
-- 向量模型仍使用本機 Ollama，知識庫不必重新索引。
+- 向量模型仍使用本機 Ollama，條款與文件不必重新索引。
 - **對話、查到的文件段落與案件內容會送到該端點**，畫面上方會顯示「外部模型」。啟用前須先經法遵與資安確認。
 - 更換前先用核保理賠題庫比較新舊模型，見 [`eval/README.md`](eval/README.md)。
 
@@ -165,14 +144,9 @@ LLM_API_KEY=金鑰
 | `Ollama__Url` | `http://localhost:11434` | Ollama 位址（compose 內為 `http://host.docker.internal:11434`） |
 | `Ollama__ChatModel` | `qwen3:30b-a3b` | 聊天模型（需支援 tools） |
 | `Ollama__EmbeddingModel` | `bge-m3` | 向量模型（1024 維；換模型要重建資料庫） |
-| `McpServer__Dll` | 自動推算 | MCP Server 的 dll 路徑（compose 內為 `/app/mcp/LlmRag.McpServer.dll`） |
-| `McpServer__DocumentsApiUrl` | `http://localhost:8080` | MCP 要呼叫的文件 API 位址 |
 | `LLM_PROVIDER`、`LLM_URL`、`LLM_MODEL`、`LLM_API_KEY`、`LLM_OMIT_TEMPERATURE` | `ollama`，其餘空 | 更換聊天模型，見上一節（`Llm__Provider` 等效果相同） |
 | `CASES_URL`、`CASES_API_KEY`、`CASES_NAME` | 空（使用虛構案件） | 核保理賠系統的介接，見 [`docs/case-api.md`](docs/case-api.md)（`Cases__Url` 等效果相同） |
-| `DOCUMENTS_API_KEY` | 自動產生 | 呼叫 `/api` 要帶的 `X-Api-Key`；要從外部程式呼叫時才需要設定（`McpServer__DocumentsApiKey` 效果相同且優先） |
 | `AllowedHosts` | `localhost;127.0.0.1;[::1]` | 允許的 `Host` 名稱，以分號分隔；用其他網域名稱開啟時要加進來 |
-| `WEATHER_API_URL` / `GEOCODING_API_URL` | Open-Meteo | 天氣與地理編碼 API |
-| `REMOTE_API_TIMEOUT_SECONDS` | `10` | 遠端 API 逾時秒數 |
 
 ## 疑難排解
 
@@ -193,9 +167,6 @@ setx OLLAMA_HOST 0.0.0.0
 **第一次提問等很久**
 大模型第一次要載入記憶體（沒有 GPU 時更慢），之後會快很多。
 
-**MCP 標籤顯示不可用**
-聊天仍可使用知識庫搜尋。查看容器 log：`docker compose logs web`。
-
 ## 文件怎麼切段
 
 - **`.md`：依標題切段。** 每個標題底下的內容自成一段（例如保單的「第五條 代位權之行使」），
@@ -206,7 +177,7 @@ setx OLLAMA_HOST 0.0.0.0
   - 一節超過 800 字時在換行處拆開，每一部分都保留同樣的位置前綴。
 - **`.txt`：照固定長度切。** 每 500 字一段，前後重疊 100 字。
 
-切段方式改版或換了 embedding 模型後，在知識庫清單按文件旁的**重新索引**，就會用已儲存的內容重算，不必重新上傳。處理期間舊的段落仍可搜尋。
+切段方式改版或換了 embedding 模型後，在清單按文件旁的**重新索引**，就會用已儲存的內容重算，不必重新上傳。處理期間舊的段落仍可搜尋。
 
 ### PDF 與 Word
 
@@ -235,7 +206,7 @@ dotnet run --project src/Web --launch-profile http     # http://localhost:5143
 dotnet test                                            # 需要 Docker（用 Testcontainers 起臨時資料庫）
 ```
 
-專案結構：`src/Core`（資料模型、切段、搜尋、條款版本與案件建議）、`src/Web`（API、聊天、UI）、`src/McpServer`（MCP 工具與遠端 API 用戶端）、`tests/`、`eval/`（RAG 評估）。
+專案結構：`src/Core`（資料模型、切段、搜尋、條款版本與案件建議）、`src/Web`（條款問答、帳號、UI）、`tests/`、`eval/`（RAG 評估）。
 
 調整切段、搜尋或換模型時，用 [eval/](eval/README.md) 的標準問答比較前後的分數。
 

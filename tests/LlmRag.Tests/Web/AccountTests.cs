@@ -7,7 +7,6 @@ using LlmRag.Web.Chat;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace LlmRag.Tests.Web;
 
@@ -20,11 +19,7 @@ public class AccountTests(PostgresFixture pg)
     private async Task<TestAppFactory> StartAsync()
     {
         var (_, cs) = await TestDb.CreateAsync(pg);
-        return new TestAppFactory(cs, new FakeEmbedder(), services =>
-        {
-            services.RemoveAll<IMcpToolProvider>();
-            services.AddSingleton<IMcpToolProvider>(new FakeMcpToolProvider());
-        });
+        return new TestAppFactory(cs, new FakeEmbedder());
     }
 
     private async Task<(UserService Users, TestDbFactory Factory)> CreateAsync()
@@ -37,6 +32,7 @@ public class AccountTests(PostgresFixture pg)
 
     [Theory]
     [InlineData("/")]
+    [InlineData("/ask")]
     [InlineData("/cases")]
     [InlineData("/cases/CLM-2026-0001")]
     [InlineData("/clauses")]

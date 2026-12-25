@@ -1,4 +1,5 @@
 using System.ClientModel;
+using LlmRag.Core.Models;
 using Microsoft.Extensions.AI;
 using OllamaSharp;
 using OpenAI;
@@ -62,7 +63,8 @@ public static class ModelClients
     {
         services.AddSingleton(sp => LlmSettings.From(sp.GetRequiredService<IConfiguration>()));
         services.AddSingleton(sp => CreateEmbedder(sp.GetRequiredService<IConfiguration>()));
-        services.AddSingleton(sp => CreateChat(sp.GetRequiredService<LlmSettings>()));
+        // 不直接註冊 IChatClient：送往模型的內容都要經過 ModelGateway
+        services.AddSingleton(sp => new ModelGateway(CreateChat(sp.GetRequiredService<LlmSettings>())));
         return services;
     }
 }

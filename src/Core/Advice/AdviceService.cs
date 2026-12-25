@@ -7,6 +7,7 @@ using System.Text.Unicode;
 using LlmRag.Core.Cases;
 using LlmRag.Core.Clauses;
 using LlmRag.Core.Data;
+using LlmRag.Core.Models;
 using LlmRag.Core.Rag;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
@@ -17,7 +18,7 @@ namespace LlmRag.Core.Advice;
 /// 案件建議：讀案件 → 依基準日選條款版本 → 找段落 → 模型輸出 → 檢查 → 保存。
 /// 一旦開始處理，不論成功、失敗或中斷都會留下查核紀錄；紀錄存不進去就不會回傳建議。
 /// </summary>
-public class AdviceService(IDbContextFactory<AppDbContext> dbFactory, ICaseSource cases, SearchService search, IChatClient chat)
+public class AdviceService(IDbContextFactory<AppDbContext> dbFactory, ICaseSource cases, SearchService search, ModelGateway models)
 {
     public const string Insufficient = "資料不足，無法建議";
     private const int ChunksPerQuery = 3;
@@ -40,6 +41,9 @@ public class AdviceService(IDbContextFactory<AppDbContext> dbFactory, ICaseSourc
         var file = await cases.GetAsync(caseNo, actor, ct) ?? throw new AdviceException($"找不到案件 {caseNo}。");
         var versions = await SelectVersionsAsync(file, ct);
 
+        var (chat, rule) = models.Open(DataKind.Case);
+        // 不遮蔽時該送哪些個資還沒有決定；規則先被放寬時寧可停下來，也不要送出去
+        if (rule != PersonalDataRule.Mask) throw new NotSupportedException("案件個資不遮蔽的做法尚未決定。");
         var metadata = chat.GetService(typeof(ChatClientMetadata)) as ChatClientMetadata;
         var record = new AdviceRecord
         {

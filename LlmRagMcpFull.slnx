@@ -6,9 +6,6 @@
   <Folder Name="/src/Core/">
     <Project Path="src/Core/LlmRag.Core.csproj" />
   </Folder>
-  <Folder Name="/src/McpServer/">
-    <Project Path="src/McpServer/LlmRag.McpServer.csproj" />
-  </Folder>
   <Folder Name="/src/Web/">
     <Project Path="src/Web/LlmRag.Web.csproj" />
   </Folder>

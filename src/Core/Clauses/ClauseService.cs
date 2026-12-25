@@ -52,7 +52,7 @@ public class ClauseService(IDbContextFactory<AppDbContext> dbFactory, DocumentSe
         if (version is not null && version.Status != DocumentStatus.Failed)
             throw new ImportException($"「{line}－{name}」已有 {effectiveFrom:yyyy-MM-dd} 生效的版本，不能覆蓋。內容有變更時，請以新的生效日新增版本。");
         if (await db.Documents.AnyAsync(d => d.FileName == documentName && d.ClauseId != clause.Id, ct))
-            throw new ImportException($"知識庫已有同名文件「{documentName}」，請先刪除它。");
+            throw new ImportException($"作業文件已有同名的「{documentName}」，請先刪除它。");
 
         var isNew = version is null;
         if (version is null) db.Documents.Add(version = new Document { ClauseId = clause.Id, EffectiveFrom = effectiveFrom });

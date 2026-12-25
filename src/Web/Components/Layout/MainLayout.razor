@@ -12,8 +12,7 @@
 <MudLayout>
     <MudAppBar Elevation="0" Class="app-bar">
         <MudIcon Icon="@Icons.Material.Outlined.AutoAwesome" Color="Color.Primary" Class="mr-2" />
-        <MudText Typo="Typo.h6" Class="app-title">@(Llm.IsOllama ? "本機 AI 知識助理" : "AI 知識助理")</MudText>
-        <MudText Typo="Typo.caption" Class="app-subtitle">Ollama · RAG · MCP</MudText>
+        <MudText Typo="Typo.h6" Class="app-title">核保理賠助理</MudText>
         <MudSpacer />
 
         <div class="status-chips" aria-live="polite">
@@ -38,12 +37,6 @@
                         </MudChip>
                     </MudTooltip>
                 }
-                <MudTooltip Text="@McpTooltip">
-                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@McpColor" OnClick="RefreshStatusAsync"
-                             Icon="@(_status.McpError is null ? Icons.Material.Filled.CheckCircle : Icons.Material.Filled.ErrorOutline)">
-                        MCP<span class="chip-extra">@(_status.McpError is null ? $" · {_status.McpToolCount} 個工具" : "")</span>
-                    </MudChip>
-                </MudTooltip>
             }
         </div>
 
@@ -64,9 +57,9 @@
 
     <MudMainContent>
         <nav class="main-nav" aria-label="主選單">
-            <NavLink href="" Match="NavLinkMatch.All">知識助理</NavLink>
             <AuthorizeView Roles="@RoleSets.Cases"><NavLink href="cases">案件建議</NavLink></AuthorizeView>
             <NavLink href="clauses">條款</NavLink>
+            <NavLink href="ask">條款問答</NavLink>
             <AuthorizeView Roles="@RoleSets.Audit"><NavLink href="audit">查核紀錄</NavLink><NavLink href="stats">成效統計</NavLink></AuthorizeView>
             <AuthorizeView Roles="@RoleSets.Events"><NavLink href="events">系統事件</NavLink></AuthorizeView>
             <AuthorizeView Roles="@RoleSets.Admin"><NavLink href="accounts">帳號</NavLink></AuthorizeView>
@@ -154,15 +147,6 @@
 
     private string LlmTooltip => _status?.LlmError is { } error ? $"聊天模型暫時不可用：{error}（點擊重新檢查）"
         : $"對話、查到的文件段落與案件內容會送到 {Llm.Url.Host}（點擊重新檢查）";
-
-    private Color McpColor => _status is null ? Color.Default : _status.McpError is null ? Color.Success : Color.Warning;
-
-    private string McpTooltip => _status switch
-    {
-        null => "",
-        { McpError: not null } s => $"MCP 工具暫時不可用：{s.McpError}（點擊重新檢查）",
-        var s => $"MCP Server 已連線，提供 {s.McpToolCount} 個工具（點擊重新檢查）",
-    };
 
     public void Dispose()
     {

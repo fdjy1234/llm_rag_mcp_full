@@ -107,7 +107,7 @@ public class ModelClientsTests
     {
         var (config, stub) = (Config(External), new Stub(code));
 
-        var status = await new SystemStatusService(config, LlmSettings.From(config), new FakeMcpToolProvider(), stub).CheckAsync();
+        var status = await new SystemStatusService(config, LlmSettings.From(config), stub).CheckAsync();
 
         Assert.Equal(error, status.LlmError is not null);
         Assert.Equal("Bearer secret-key", stub.Key);

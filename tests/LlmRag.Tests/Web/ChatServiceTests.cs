@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using LlmRag.Core.Models;
 using LlmRag.Core.Rag;
 using LlmRag.Tests.Support;
 using LlmRag.Web.Chat;
@@ -15,13 +16,13 @@ public class ChatServiceTests(PostgresFixture pg)
     private sealed record Rig(ChatService Chat, ConversationStore Store, DocumentService Docs, ScriptedChatClient Model, Guid ConversationId);
 
     private async Task<Rig> CreateAsync(
-        Func<IList<ChatMessage>, ChatOptions?, int, IEnumerable<ChatResponseUpdate>> script, IMcpToolProvider? mcp = null)
+        Func<IList<ChatMessage>, ChatOptions?, int, IEnumerable<ChatResponseUpdate>> script)
     {
         var (factory, _) = await TestDb.CreateAsync(pg);
         var embedder = new FakeEmbedder();
         var model = new ScriptedChatClient(script);
         var store = new ConversationStore(factory);
-        var chat = new ChatService(model, store, new SearchService(factory, embedder), mcp ?? new FakeMcpToolProvider());
+        var chat = new ChatService(new ModelGateway(model), store, new SearchService(factory, embedder));
         return new Rig(chat, store, new DocumentService(factory, embedder), model, await store.CreateAsync(Owner));
     }
 
@@ -132,7 +133,7 @@ public class ChatServiceTests(PostgresFixture pg)
 
         var events = await CollectAsync(rig.Chat.AskAsync(rig.ConversationId, "賣什麼？"));
 
-        Assert.Contains("知識庫中沒有相關資料", events.OfType<ToolResultEvent>().Single().Preview);
+        Assert.Contains("條款與作業文件中沒有相關資料", events.OfType<ToolResultEvent>().Single().Preview);
         Assert.DoesNotContain(events, e => e is SourcesEvent);
         Assert.IsType<DoneEvent>(events[^1]);
     }
@@ -148,7 +149,7 @@ public class ChatServiceTests(PostgresFixture pg)
             ? [ScriptedChatClient.Text("抱歉，查不到")]
             : [ScriptedChatClient.Call("search_knowledge", new() { ["query"] = "咖啡" })]);
         var store = new ConversationStore(factory);
-        var chat = new ChatService(model, store, new SearchService(factory, embedder), new FakeMcpToolProvider());
+        var chat = new ChatService(new ModelGateway(model), store, new SearchService(factory, embedder));
         var id = await store.CreateAsync(Owner);
         embedder.FailNext = true;
 
@@ -159,51 +160,25 @@ public class ChatServiceTests(PostgresFixture pg)
     }
 
     [Fact]
-    public async Task Ask_McpTool_IsOfferedCalledAndUnwrapped()
+    public async Task Ask_ModelCallsToolIncorrectly_ReturnsErrorTextToModel_AndContinues()
     {
-        // MCP 工具的結果是 {"content":[{"type":"text","text":"..."}]} 的形狀，預覽應取出文字
-        var mcpTool = AIFunctionFactory.Create(
-            () => JsonDocument.Parse("""{"content":[{"type":"text","text":"2026-12-15 20:00 星期二"}],"isError":false}""").RootElement,
-            "get_current_time", "取得時間");
-        var rig = await CreateAsync(
-            (messages, _, _) => ScriptedChatClient.HasToolResult(messages)
-                ? [ScriptedChatClient.Text("現在是晚上八點")]
-                : [ScriptedChatClient.Call("get_current_time")],
-            new FakeMcpToolProvider([mcpTool]));
-
-        var events = await CollectAsync(rig.Chat.AskAsync(rig.ConversationId, "幾點？"));
-
-        Assert.Equal("get_current_time", events.OfType<ToolCallEvent>().Single().Name);
-        Assert.Equal("2026-12-15 20:00 星期二", events.OfType<ToolResultEvent>().Single().Preview);
-        Assert.Contains(rig.Model.Seen[0].Count.ToString(), "2");   // system + user
-    }
-
-    [Fact]
-    public async Task Ask_ToolThrows_ReturnsErrorTextToModel_AndContinues()
-    {
-        Func<string> broken = () => throw new InvalidOperationException("boom");
-        var rig = await CreateAsync(
-            (messages, _, _) => ScriptedChatClient.HasToolResult(messages)
-                ? [ScriptedChatClient.Text("工具壞了")]
-                : [ScriptedChatClient.Call("broken_tool")],
-            new FakeMcpToolProvider([AIFunctionFactory.Create(broken, "broken_tool", "會壞掉")]));
+        var rig = await CreateAsync((messages, _, _) => ScriptedChatClient.HasToolResult(messages)
+            ? [ScriptedChatClient.Text("工具壞了")]
+            : [ScriptedChatClient.Call("search_knowledge")]);   // 漏了必要的 query
 
         var events = await CollectAsync(rig.Chat.AskAsync(rig.ConversationId, "試試"));
 
-        var preview = events.OfType<ToolResultEvent>().Single().Preview;
-        Assert.StartsWith("錯誤：", preview);
-        Assert.Contains("boom", preview);
+        Assert.StartsWith("錯誤：", events.OfType<ToolResultEvent>().Single().Preview);
         Assert.IsType<DoneEvent>(events[^1]);
     }
 
     [Fact]
-    public async Task Ask_McpUnavailable_StillAnswers_WithKnowledgeToolOnly()
+    public async Task Ask_OffersOnlyKnowledgeSearch()
     {
-        var rig = await CreateAsync(JustText, new FakeMcpToolProvider([], lastError: "找不到 MCP Server"));
+        var rig = await CreateAsync(JustText);
 
-        var events = await CollectAsync(rig.Chat.AskAsync(rig.ConversationId, "嗨"));
+        await CollectAsync(rig.Chat.AskAsync(rig.ConversationId, "嗨"));
 
-        Assert.IsType<DoneEvent>(events[^1]);
         Assert.Equal(["search_knowledge"], rig.Model.LastOptions!.Tools!.Select(t => t.Name));
     }
 

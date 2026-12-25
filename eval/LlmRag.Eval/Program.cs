@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using LlmRag.Core.Data;
+using LlmRag.Core.Models;
 using LlmRag.Core.Rag;
 using LlmRag.Web.Chat;
 using LlmRag.Web.Infrastructure;
@@ -49,7 +50,7 @@ internal static class EvalProgram
         var documents = new DocumentService(factory, embedder);
         if (Array.IndexOf(args, "--advice") >= 0)
         {
-            await AdviceEval.RunAsync(factory, documents, embedder, ModelClients.CreateChat(llm), Option(args, "--ids"), output);
+            await AdviceEval.RunAsync(factory, documents, embedder, new ModelGateway(ModelClients.CreateChat(llm)), Option(args, "--ids"), output);
             return 0;
         }
         var chunkCount = 0;
@@ -75,7 +76,7 @@ internal static class EvalProgram
         if (selected.Count == 0) return 0;
 
         var store = new ConversationStore(factory);
-        var chat = new ChatService(ModelClients.CreateChat(llm), store, search, new NoMcpTools());
+        var chat = new ChatService(new ModelGateway(ModelClients.CreateChat(llm)), store, search);
         var results = new List<AnswerResult>();
         foreach (var question in selected)
         {

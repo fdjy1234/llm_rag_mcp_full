@@ -24,10 +24,10 @@ public static class KnowledgeTool
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    return $"錯誤：知識庫搜尋失敗（{ex.Message}）";
+                    return $"錯誤：搜尋失敗（{ex.Message}）";
                 }
 
-                if (hits.Count == 0) return "知識庫中沒有相關資料。";
+                if (hits.Count == 0) return "條款與作業文件中沒有相關資料。";
                 onHits(hits);
 
                 var sb = new StringBuilder();
@@ -36,5 +36,5 @@ public static class KnowledgeTool
                 return sb.ToString();
             },
             name: Name,
-            description: "在使用者上傳的知識庫文件中做語意＋關鍵字搜尋，回傳最相關的段落與來源（檔名與頁碼）。");
+            description: "在今天有效的條款與作業文件中做語意＋關鍵字搜尋，回傳最相關的段落與來源（檔名與頁碼）。");
 }
