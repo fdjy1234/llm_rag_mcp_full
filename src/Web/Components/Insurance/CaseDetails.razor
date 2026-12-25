@@ -7,6 +7,21 @@
         <div><dt>@f.Label@if (f.Personal) { <span class="personal">個資，不送給模型</span> }</dt><dd>@f.Value</dd></div>
     }
 </dl>
+@if (Case.Coverage is { } coverage)
+{
+    <h3>承保內容</h3>
+    <ul class="advice-list">
+        @foreach (var i in coverage.Items)
+        {
+            <li>@i.Name<span class="muted">（保險金額 @(i.InsuredAmount ?? "未提供")，自負額 @(i.Deductible ?? "依條款")）</span></li>
+        }
+    </ul>
+    <p>適用的保單條款：@string.Join("、", coverage.Clauses)</p>
+}
+else
+{
+    <p class="muted">來源沒有提供承保內容，會依險種取用全部保單條款，可能包含沒有投保的附加條款。</p>
+}
 
 @code {
     [Parameter, EditorRequired] public CaseFile Case { get; set; } = default!;

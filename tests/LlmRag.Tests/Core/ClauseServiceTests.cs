@@ -132,7 +132,7 @@ public class ClauseServiceTests(PostgresFixture pg)
     {
         var rig = await CreateAsync();
 
-        Assert.Equal(5, (await rig.Clauses.QueueSamplesAsync(new Actor("條管"))).Count);
+        Assert.Equal(6, (await rig.Clauses.QueueSamplesAsync(new Actor("條管"))).Count);
         Assert.Empty(await rig.Clauses.QueueSamplesAsync(new Actor("條管")));
     }
 

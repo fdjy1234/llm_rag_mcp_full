@@ -144,8 +144,30 @@ public class HttpCaseSourceTests
         var examples = Regex.Matches(await File.ReadAllTextAsync(Path.Combine(root, "docs", "case-api.md")), "```json\r?\n(.*?)```", RegexOptions.Singleline).Select(m => m.Groups[1].Value).ToList();
 
         Assert.Equal("CLM-2026-0001", (await Returning(examples[0]).SearchAsync("", Wang)).Single().CaseNo);
-        Assert.Equal(2, (await Returning(examples[1]).GetAsync("CLM-2026-0001", Wang))!.Fields.Count);
+        var file = (await Returning(examples[1]).GetAsync("CLM-2026-0001", Wang))!;
+        Assert.Equal(2, file.Fields.Count);
+        Assert.Equal(("新臺幣 3,000 元", "保單條款"), (file.Coverage!.Items.Single().Deductible, file.Coverage.Clauses.Single()));
     }
+
+    private static Task<CaseFile?> WithCoverage(string coverage) =>
+        Returning(Valid.TrimEnd().TrimEnd('}') + $$""","coverage":{{coverage}}}""").GetAsync("C 1/2", Wang);
+
+    [Fact]
+    public async Task Coverage_IsOptional()
+    {
+        Assert.Null((await Returning(Valid).GetAsync("C 1/2", Wang))!.Coverage);
+        Assert.Null((await WithCoverage("null"))!.Coverage);
+        Assert.Null((await WithCoverage("""{"items":[{"name":"車體","insuredAmount":""}],"clauses":["保單條款"]}"""))!.Coverage!.Items[0].InsuredAmount);
+    }
+
+    [Theory]
+    [InlineData("""{"items":[],"clauses":["a"]}""", "coverage.items")]
+    [InlineData("""{"items":[{"name":"車體"}],"clauses":[]}""", "coverage.clauses")]
+    [InlineData("""{"items":[{"name":"車體"}]}""", "coverage.clauses")]
+    [InlineData("""{"items":[{"insuredAmount":"1"}],"clauses":["a"]}""", "coverage.items[0].name")]
+    [InlineData("""{"items":[{"name":"車體"}],"clauses":[" "]}""", "coverage.clauses[0]")]
+    public async Task IncompleteCoverage_IsRejected(string coverage, string field) =>
+        Assert.Contains(field, (await Assert.ThrowsAsync<CaseSourceException>(() => WithCoverage(coverage))).Message);
 
     private static ICaseSource FromConfig(string? url, string? key = null) => CaseSources.Create(new ConfigurationBuilder()
         .AddInMemoryCollection(new Dictionary<string, string?> { ["Cases:Url"] = url, ["Cases:ApiKey"] = key }).Build());

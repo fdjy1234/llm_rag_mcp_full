@@ -1,3 +1,4 @@
+using System.Text.Json;
 using LlmRag.Core.Cases;
 using LlmRag.Core.Clauses;
 using LlmRag.Core.Data;
@@ -37,7 +38,7 @@ public class OutdatedAdviceService(IDbContextFactory<AppDbContext> dbFactory)
         if (login is not null) latest = latest.Where(a => a.ActorLogin == login || a.Decisions.Any(d => d.ActorLogin == login));
         var rows = await latest.OrderBy(a => a.CreatedAt).ThenBy(a => a.Id).Select(a => new
         {
-            a.Id, a.CaseNo, a.CaseKind, a.Line, a.BaseDate, a.Conclusion, a.CreatedAt, a.DocumentIds,
+            a.Id, a.CaseNo, a.CaseKind, a.Line, a.BaseDate, a.Conclusion, a.CreatedAt, a.DocumentIds, a.CaseJson,
             Decision = a.Decisions.OrderByDescending(d => d.CreatedAt).ThenByDescending(d => d.Id).Select(d => (AdviceDecisionKind?)d.Kind).FirstOrDefault(),
         }).ToListAsync(ct);
 
@@ -45,7 +46,7 @@ public class OutdatedAdviceService(IDbContextFactory<AppDbContext> dbFactory)
         foreach (var a in rows)
         {
             var known = versions[a.Line].ToList();
-            var changes = ClauseService.Applicable(known, Enum.Parse<CaseKind>(a.CaseKind), a.BaseDate)
+            var changes = ClauseService.Applicable(known, Enum.Parse<CaseKind>(a.CaseKind), a.BaseDate, JsonSerializer.Deserialize<CoverageOnly>(a.CaseJson, AdviceService.Json)?.Coverage)
                 .Where(v => !a.DocumentIds.Contains(v.Id))
                 .Select(v => new VersionChange(v.Clause!.Name,
                     known.FirstOrDefault(u => u.ClauseId == v.ClauseId && a.DocumentIds.Contains(u.Id))?.EffectiveFrom, v.EffectiveFrom!.Value))
@@ -54,6 +55,9 @@ public class OutdatedAdviceService(IDbContextFactory<AppDbContext> dbFactory)
         }
         return result;
     }
+
+    /// <summary>紀錄裡的案件只需要承保內容。</summary>
+    private record CoverageOnly(Coverage? Coverage);
 }
 
 internal static class AdviceQueries

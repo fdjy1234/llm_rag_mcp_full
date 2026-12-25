@@ -58,11 +58,27 @@ public class HttpCaseSource : ICaseSource
             Required(c.Title, caseNo, "title"), Required(c.Summary, caseNo, "summary"),
             (c.Fields ?? throw Invalid(caseNo, "fields")).Select((f, i) => new CaseField(
                 Required(f?.Label, caseNo, $"fields[{i}].label"), f!.Value ?? throw Invalid(caseNo, $"fields[{i}].value"),
-                f.Personal ?? throw Invalid(caseNo, $"fields[{i}].personal"))).ToList());
-        if (file.Title.Length + file.Summary.Length + file.Fields.Sum(f => f.Label.Length + f.Value.Length) > MaxTextLength)
+                f.Personal ?? throw Invalid(caseNo, $"fields[{i}].personal"))).ToList(),
+            ReadCoverage(c.Coverage, caseNo));
+        if (file.Title.Length + file.Summary.Length + file.Fields.Sum(f => f.Label.Length + f.Value.Length)
+            + (file.Coverage?.Items.Sum(i => i.Name.Length + (i.InsuredAmount?.Length ?? 0) + (i.Deductible?.Length ?? 0)) ?? 0)
+            + (file.Coverage?.Clauses.Sum(n => n.Length) ?? 0) > MaxTextLength)
             throw new CaseSourceException($"案件 {caseNo} 的內容超過 {MaxTextLength:N0} 字，無法處理。");
         return file;
     }
+
+    /// <summary>可以整個不提供；有提供就必須完整，否則會誤以為保單沒有買某些條款。</summary>
+    private Coverage? ReadCoverage(CoverageDto? coverage, string caseNo)
+    {
+        if (coverage is null) return null;
+        if (coverage.Items is not { Count: > 0 }) throw Invalid(caseNo, "coverage.items");
+        if (coverage.Clauses is not { Count: > 0 }) throw Invalid(caseNo, "coverage.clauses");
+        return new Coverage(
+            coverage.Items.Select((x, i) => new CoverageItem(Required(x?.Name, caseNo, $"coverage.items[{i}].name"), Optional(x!.InsuredAmount), Optional(x.Deductible))).ToList(),
+            coverage.Clauses.Select((x, i) => Required(x, caseNo, $"coverage.clauses[{i}]").Trim()).Distinct().ToList());
+    }
+
+    private static string? Optional(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 
     /// <summary>404 時為 null；其他失敗都丟出 CaseSourceException。</summary>
     private async Task<T?> SendAsync<T>(string path, Actor actor, CancellationToken ct) where T : class
@@ -95,5 +111,7 @@ public class HttpCaseSource : ICaseSource
 
     private record SummaryDto(string? CaseNo, CaseKind? Kind, string? Line, string? Title);
     private record FieldDto(string? Label, string? Value, bool? Personal);
-    private record CaseDto(string? CaseNo, CaseKind? Kind, string? Line, DateOnly? BaseDate, string? BaseDateLabel, string? Title, string? Summary, List<FieldDto?>? Fields);
+    private record CoverageItemDto(string? Name, string? InsuredAmount, string? Deductible);
+    private record CoverageDto(List<CoverageItemDto?>? Items, List<string?>? Clauses);
+    private record CaseDto(string? CaseNo, CaseKind? Kind, string? Line, DateOnly? BaseDate, string? BaseDateLabel, string? Title, string? Summary, List<FieldDto?>? Fields, CoverageDto? Coverage);
 }
