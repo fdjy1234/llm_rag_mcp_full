@@ -474,3 +474,13 @@ h1:focus { outline: none; }   /* 換頁時由程式移到標題的焦點，不�
 .is-accepted { background: #4A74E8; }
 .is-modified { background: #8A93A6; }
 .is-rejected { background: #D9483E; }
+
+/* ===== 條款改版比對 ===== */
+.clause-diff del, .clause-diff ins { padding: 1px 2px; border-radius: 3px; color: inherit; }
+.clause-diff del { background: rgba(217, 72, 62, 0.2); text-decoration: line-through; }
+.clause-diff ins { background: rgba(33, 150, 83, 0.24); text-decoration: underline; text-underline-offset: 3px; }
+.clause-diff > p { margin: 0 0 8px; }
+.diff-section { padding: 12px 0; border-top: 1px solid var(--mud-palette-lines-default); }
+.diff-section h3 { margin: 0 0 6px; font-size: 1rem; }
+.diff-kind { margin-right: 6px; padding: 2px 8px; border: 1px solid var(--mud-palette-lines-inputs); border-radius: 4px; font-size: 0.8125rem; font-weight: 500; }
+.diff-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.8; }

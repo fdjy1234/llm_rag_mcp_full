@@ -169,4 +169,37 @@ public class ClauseServiceTests(PostgresFixture pg)
 
         Assert.Empty(await rig.Clauses.ListAsync());
     }
+
+    [Fact]
+    public async Task Compare_UsesNearestOlderVersion_AndSkipsFailedOnes()
+    {
+        var rig = await CreateAsync();
+        var first = await rig.AddAsync("自負額三千元", Past);
+        var failed = await rig.AddAsync("沒處理成功", new(2025, 6, 1), process: false);
+        await using (var db = rig.Factory.CreateDbContext())
+            await db.Documents.Where(d => d.Id == failed).ExecuteUpdateAsync(s => s.SetProperty(d => d.Status, DocumentStatus.Failed));
+        var second = await rig.AddAsync("自負額五千元", Newer);
+
+        var comparison = (await rig.Clauses.CompareWithPreviousAsync(second))!;
+
+        Assert.Equal((Past, Newer), (comparison.Older, comparison.Newer));
+        Assert.Contains(new DiffPart(DiffKind.Added, "五千"), Assert.Single(comparison.Diff.Changes).Parts);
+        Assert.Null(await rig.Clauses.CompareWithPreviousAsync(first));
+    }
+
+    [Fact]
+    public async Task CompareUpload_DoesNotSaveAnything()
+    {
+        var rig = await CreateAsync();
+        Task<ClauseComparison?> Upload(string text, DateOnly from, string name = "條款") =>
+            rig.Clauses.CompareUploadAsync(" 車險 ", name, from, "新版.md", Encoding.UTF8.GetBytes(text));
+        await rig.AddAsync("自負額三千元", Past);
+
+        Assert.Single((await Upload("自負額五千元", Newer))!.Diff.Changes);
+        Assert.Empty((await Upload("自負額三千元", Newer))!.Diff.Changes);
+        Assert.Null(await Upload("自負額五千元", Past));                 // 已有這個生效日，交給新增時拒絕
+        Assert.Null(await Upload("自負額五千元", new(2024, 1, 1)));      // 沒有更早的版本
+        Assert.Null(await Upload("自負額五千元", Newer, "別的條款"));
+        Assert.Single(Assert.Single(await rig.Clauses.ListAsync()).Versions);
+    }
 }
