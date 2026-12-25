@@ -5,6 +5,7 @@
 @inject CurrentUser Me
 @inject ICaseSource Source
 @inject AdviceService Advice
+@inject OutdatedAdviceService Outdated
 @inject NavigationManager Nav
 @inject ISnackbar Snackbar
 @using System.Text.Json
@@ -21,6 +22,20 @@
             @if (Source.IsSimulated) { <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined">模擬資料</MudChip> }
         </div>
         <div class="panel-body">
+            @if (_mine.Count > 0)
+            {
+                <details class="sources mb-3" open>
+                    <summary>條款改版，需要重新產生：@_mine.Count 件</summary>
+                    <p class="muted px-3">你處理過的案件，用的已不是應適用的條款版本。</p>
+                    <ul class="case-list">
+                        @foreach (var o in _mine.Take(_showAllMine ? int.MaxValue : ShortList))
+                        {
+                            <li @key="o.AdviceId"><a href="@($"cases/{Uri.EscapeDataString(o.CaseNo)}")" class="case-item"><span class="case-title">@o.CaseNo</span><span class="muted">@o.Reason</span></a></li>
+                        }
+                    </ul>
+                    @if (!_showAllMine && _mine.Count > ShortList) { <MudButton Size="Size.Small" OnClick="() => _showAllMine = true">再顯示 @(_mine.Count - ShortList) 件</MudButton> }
+                </details>
+            }
             <MudTextField Value="_filter" ValueChanged="(string v) => SearchAsync(v)" DebounceInterval="300" Label="搜尋案件" Placeholder="編號、險種或案由" Immediate="true" Clearable="true"
                           Variant="Variant.Outlined" Margin="Margin.Dense" />
             @if (_loadError is not null) { <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Class="mt-3">@_loadError<MudButton Size="Size.Small" OnClick="() => SearchAsync(_filter)">再試一次</MudButton></MudAlert> }
@@ -94,6 +109,10 @@
 
                 @if (_shown is not null)
                 {
+                    @if (_outdated?.AdviceId == _shown.Id)
+                    {
+                        <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Class="mb-3">這筆建議的條款版本不對：@(_outdated.Reason)。請重新產生建議@(_outdated.Decision is null ? "" : "，並重新確認已記錄的決定")。</MudAlert>
+                    }
                     <AdviceView Record="_shown" />
                     @if (_shown.Status == AdviceStatus.Completed)
                     {
@@ -122,6 +141,11 @@
 @code {
     [Parameter] public string? CaseNo { get; set; }
 
+    private const int ShortList = 5;
+
+    private IReadOnlyList<OutdatedAdvice> _mine = [];
+    private bool _showAllMine;
+    private OutdatedAdvice? _outdated;
     private IReadOnlyList<CaseSummary>? _cases;
     private CaseFile? _case;
     private IReadOnlyList<AdviceRecord> _records = [];
@@ -132,7 +156,14 @@
     private bool _disposed, _loading;
     private int _search;
 
-    protected override Task OnInitializedAsync() => SearchAsync("");
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadMineAsync();
+        await SearchAsync("");
+    }
+
+    /// <summary>來源系統可能限制人員能看哪些案件，所以只列出本人處理過的；全部案件在成效統計頁。</summary>
+    private async Task LoadMineAsync() => _mine = await Outdated.ListAsync(login: (await ActorAsync()).Login);
 
     private async Task SearchAsync(string? query)
     {
@@ -152,7 +183,7 @@
     protected override async Task OnParametersSetAsync()
     {
         if (_case is not null && _case.CaseNo == CaseNo) return;
-        (_case, _records, _shown, _error, _notes) = (null, [], null, null, "");
+        (_case, _records, _shown, _error, _notes, _outdated) = (null, [], null, null, "", null);
         if (CaseNo is not { } requested) return;
         _loading = true;
         try
@@ -171,7 +202,9 @@
         if (_case?.CaseNo is not { } caseNo) return;
         var records = (await Advice.ListAsync(new AdviceFilter(CaseNo: caseNo))).Where(r => r.CaseNo == caseNo).ToList();
         if (_case?.CaseNo != caseNo) return;
-        _records = records;
+        var outdated = await Outdated.ListAsync(caseNo);
+        if (_case?.CaseNo != caseNo) return;
+        (_records, _outdated) = (records, outdated.FirstOrDefault());
         _shown = records.FirstOrDefault(r => r.Id == _shown?.Id) ?? records.FirstOrDefault();
     }
 
@@ -188,6 +221,7 @@
         finally { _running = null; }
 
         if (_disposed) return;
+        if (record is not null) await LoadMineAsync();
         if (_case?.CaseNo != caseNo)
         {
             Snackbar.Add($"{caseNo}：{error ?? "建議已產生，可回到該案件查看"}", error is null ? Severity.Info : Severity.Error);
