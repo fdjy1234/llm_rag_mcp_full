@@ -17,9 +17,11 @@ public record AdviceItem(string Name, string Verdict, string Reason, IReadOnlyLi
     public const string Payable = "可賠付", NotPayable = "不賠付", Pending = "待確認";
 }
 
-/// <summary>建議的內容。Items 只有理賠才有；逐項提醒上線前的理賠紀錄也是 null。</summary>
+/// <summary>
+/// 建議的內容。Items 只有理賠才有，Conditions（建議附加的承保條件）只有核保才有；這兩項功能上線前的紀錄都是 null。
+/// </summary>
 public record AdviceResult(string Conclusion, string Summary, IReadOnlyList<AdviceReason> Reasons, IReadOnlyList<string> Missing, IReadOnlyList<string> Confirm,
-    IReadOnlyList<AdviceItem>? Items = null);
+    IReadOnlyList<AdviceItem>? Items = null, IReadOnlyList<AdviceReason>? Conditions = null);
 
 /// <summary>提供給模型的一個段落，以及它屬於哪一版條款。</summary>
 public record AdviceSource(int Number, Guid DocumentId, string FileName, DateOnly EffectiveFrom, string ContentHash, int ChunkIndex, int? Page, string Text)

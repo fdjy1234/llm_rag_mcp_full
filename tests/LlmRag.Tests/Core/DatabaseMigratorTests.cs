@@ -50,6 +50,26 @@ public class DatabaseMigratorTests(PostgresFixture pg)
     }
 
     [Fact]
+    public async Task OldDecisions_SurviveTheUpgradeUnchanged_AndStayProtected()
+    {
+        await using var db = (await NewEmptyDatabaseAsync()).CreateDbContext();
+        await db.GetService<IMigrator>().MigrateAsync("20261224182747_AddAccounts");
+        await db.Database.ExecuteSqlRawAsync("""
+            INSERT INTO "AdviceRecords" ("Id","CreatedAt","Actor","ActorLogin","ActorVerified","CaseNo","CaseKind","Line","BaseDate","CaseJson","Notes","DocumentIds","SourcesJson",
+                "ModelProvider","ModelName","PromptVersion","Prompt","RawOutput","Status","Conclusion","DurationMs")
+            VALUES ('11111111-1111-1111-1111-111111111111',now(),'王','wang',true,'C1','Claim','車險','2026-01-01','{{}}','','{{}}','[]','','m','v2','','','Completed','建議賠付',1);
+            INSERT INTO "AdviceDecisions" ("Id","AdviceId","CreatedAt","Actor","ActorLogin","ActorVerified","Kind","Reason")
+            VALUES (gen_random_uuid(),'11111111-1111-1111-1111-111111111111',now(),'王','wang',true,'Accepted','同意');
+            """);
+
+        await DatabaseMigrator.MigrateAsync(db);
+
+        var decision = await db.AdviceDecisions.SingleAsync();
+        Assert.Equal(("同意", null, null, null), (decision.Reason, decision.FinalConclusion, decision.Conditions, decision.SawAdvice));
+        await Assert.ThrowsAsync<Npgsql.PostgresException>(() => db.Database.ExecuteSqlRawAsync("""UPDATE "AdviceDecisions" SET "FinalConclusion" = 'x'"""));
+    }
+
+    [Fact]
     public async Task RunningTwice_ChangesNothing()
     {
         await using var db = (await NewEmptyDatabaseAsync()).CreateDbContext();

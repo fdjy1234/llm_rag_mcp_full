@@ -144,6 +144,13 @@ public class AdviceDecision
     public string ActorLogin { get; set; } = "";
     public AdviceDecisionKind Kind { get; set; }
     public string Reason { get; set; } = "";
+    // 以下三欄是後來加的，之前的決定沒有記錄，一律是 null，不回填
+    /// <summary>人員認定的結論。採納時就是建議的結論。</summary>
+    public string? FinalConclusion { get; set; }
+    /// <summary>核保附加的條件。</summary>
+    public string? Conditions { get; set; }
+    /// <summary>做決定前是否已看過 AI 的建議。目前的流程一定先看；日後用決定訓練模型時，要靠它分辨人員是否受到建議影響。</summary>
+    public bool? SawAdvice { get; set; }
 }
 
 [Flags]

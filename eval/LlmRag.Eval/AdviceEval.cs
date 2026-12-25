@@ -72,9 +72,9 @@ public static class AdviceEval
         var result = JsonSerializer.Deserialize<AdviceResult>(record.ResultJson!, AdviceService.Json)!;
         var sources = JsonSerializer.Deserialize<List<AdviceSource>>(record.SourcesJson, AdviceService.Json)!;
         IReadOnlyList<AdviceItem> items = result.Items ?? [];
-        var cited = result.Reasons.SelectMany(r => r.Sources).Concat(items.SelectMany(i => i.Sources)).ToHashSet();
+        var cited = result.Reasons.SelectMany(r => r.Sources).Concat(items.SelectMany(i => i.Sources)).Concat((result.Conditions ?? []).SelectMany(c => c.Sources)).ToHashSet();
         var ranked = sources.Where(s => cited.Contains(s.Number)).Select(s => new RankedChunk("", s.Text)).ToList();
-        var text = string.Join('\n', [result.Summary, .. result.Reasons.Select(r => r.Text), .. items.SelectMany(i => (string[])[i.Reason, .. i.Documents]), .. result.Missing, .. result.Confirm]);
+        var text = string.Join('\n', [result.Summary, .. result.Reasons.Select(r => r.Text), .. items.SelectMany(i => (string[])[i.Reason, .. i.Documents]), .. (result.Conditions ?? []).Select(c => c.Text), .. result.Missing, .. result.Confirm]);
         return new(c.Id, c.Case.Title, result.Conclusion,
             Accepted: c.Accept.Contains(result.Conclusion), Severe: c.Forbid.Contains(result.Conclusion),
             Cited: Scoring.HitAt(ranked, c.Evidence.Select(e => new Evidence("", e)).ToList(), int.MaxValue),

@@ -372,6 +372,7 @@ h1:focus { outline: none; }   /* 換頁時由程式移到標題的焦點，不�
 .verdict.is-payable { color: var(--mud-palette-success); }
 .verdict.is-not-payable { color: var(--mud-palette-error); }
 .verdict.is-pending { color: var(--mud-palette-warning); }
+.decision-conditions { white-space: pre-wrap; overflow-wrap: anywhere; }
 .no-basis { color: var(--mud-palette-warning); font-size: 0.8125rem; }
 .advice-source-text { margin-top: 4px; font-size: 0.875rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .advice-meta { font-size: 0.8125rem; overflow-wrap: anywhere; }
