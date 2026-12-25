@@ -147,6 +147,7 @@ public class HttpCaseSourceTests
         var file = (await Returning(examples[1]).GetAsync("CLM-2026-0001", Wang))!;
         Assert.Equal(2, file.Fields.Count);
         Assert.Equal(("新臺幣 3,000 元", "保單條款"), (file.Coverage!.Items.Single().Deductible, file.Coverage.Clauses.Single()));
+        Assert.Equal("前保險桿修復", file.ClaimItems!.Single().Name);
     }
 
     private static Task<CaseFile?> WithCoverage(string coverage) =>
@@ -158,6 +159,19 @@ public class HttpCaseSourceTests
         Assert.Null((await Returning(Valid).GetAsync("C 1/2", Wang))!.Coverage);
         Assert.Null((await WithCoverage("null"))!.Coverage);
         Assert.Null((await WithCoverage("""{"items":[{"name":"車體","insuredAmount":""}],"clauses":["保單條款"]}"""))!.Coverage!.Items[0].InsuredAmount);
+    }
+
+    [Fact]
+    public async Task ClaimItems_AreOptional_ButMustBeCompleteWhenGiven()
+    {
+        Task<CaseFile?> With(string items, string kind = "Claim") =>
+            Returning(Valid.Replace("Claim", kind).TrimEnd().TrimEnd('}') + $$""","claimItems":{{items}}}""").GetAsync("C 1/2", Wang);
+
+        Assert.Null((await With("null"))!.ClaimItems);
+        Assert.Equal(new ClaimItem("車門", "1 元"), (await With("""[{"name":"車門","amount":"1 元"}]"""))!.ClaimItems!.Single());
+        Assert.Null((await With("""[{"name":"車門"}]""", "Underwriting"))!.ClaimItems);
+        await Assert.ThrowsAsync<CaseSourceException>(() => With("[]"));
+        Assert.Contains("claimItems[1].name", (await Assert.ThrowsAsync<CaseSourceException>(() => With("""[{"name":"車門"},{}]"""))).Message);
     }
 
     [Theory]

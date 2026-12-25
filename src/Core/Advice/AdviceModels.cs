@@ -9,7 +9,17 @@ public class AdviceException(string message) : Exception(message);
 /// <summary>一條理由與它依據的段落編號（AdviceSource.Number）。</summary>
 public record AdviceReason(string Text, IReadOnlyList<int> Sources);
 
-public record AdviceResult(string Conclusion, string Summary, IReadOnlyList<AdviceReason> Reasons, IReadOnlyList<string> Missing, IReadOnlyList<string> Confirm);
+/// <summary>
+/// 一個理賠申請項目的判斷。Documents 是這個項目還要補的文件；Note 說明系統為什麼改了模型的判斷。
+/// </summary>
+public record AdviceItem(string Name, string Verdict, string Reason, IReadOnlyList<int> Sources, IReadOnlyList<string> Documents, string? Note = null)
+{
+    public const string Payable = "可賠付", NotPayable = "不賠付", Pending = "待確認";
+}
+
+/// <summary>建議的內容。Items 只有理賠才有；逐項提醒上線前的理賠紀錄也是 null。</summary>
+public record AdviceResult(string Conclusion, string Summary, IReadOnlyList<AdviceReason> Reasons, IReadOnlyList<string> Missing, IReadOnlyList<string> Confirm,
+    IReadOnlyList<AdviceItem>? Items = null);
 
 /// <summary>提供給模型的一個段落，以及它屬於哪一版條款。</summary>
 public record AdviceSource(int Number, Guid DocumentId, string FileName, DateOnly EffectiveFrom, string ContentHash, int ChunkIndex, int? Page, string Text)

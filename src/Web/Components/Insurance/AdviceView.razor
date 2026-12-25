@@ -8,15 +8,33 @@
     }
     else if (_result is not null)
     {
-        <div class="advice-conclusion @(_result.Conclusion == AdviceService.Insufficient ? "is-insufficient" : "")">
+        <div class="advice-conclusion @(_result.Conclusion is AdviceService.Insufficient or AdviceService.PartlyPending ? "is-insufficient" : "")">
             <span class="muted">AI 建議（僅供參考，由承辦人員決定）</span>
             <strong>@_result.Conclusion</strong>
             @if (_result.Summary.Length > 0) { <p>@_result.Summary</p> }
         </div>
 
+        @if (_result.Items is { Count: > 0 } items)
+        {
+            <h3>逐項判斷</h3>
+            <ol class="claim-items">
+                @foreach (var item in items)
+                {
+                    <li>
+                        <div class="claim-item-head"><strong>@item.Name</strong><span class="verdict @VerdictClass(item.Verdict)">@item.Verdict</span></div>
+                        @if (item.Reason.Length > 0)
+                        {
+                            <p>@item.Reason @foreach (var number in item.Sources) { <span class="cite" title="@SourceTitle(number)">[@number]</span> }</p>
+                        }
+                        @if (item.Note is not null) { <p class="no-basis">@item.Note</p> }
+                        @if (item.Documents.Count > 0) { <p>還要補：@string.Join("、", item.Documents)</p> }
+                    </li>
+                }
+            </ol>
+        }
         @if (_result.Reasons.Count > 0)
         {
-            <h3>理由</h3>
+            <h3>@(_result.Items is null ? "理由" : "整案共通的理由")</h3>
             <ol class="advice-list">
                 @foreach (var reason in _result.Reasons)
                 {
@@ -81,6 +99,13 @@
         _result = Record.ResultJson is null ? null : JsonSerializer.Deserialize<AdviceResult>(Record.ResultJson, AdviceService.Json);
         _sources = JsonSerializer.Deserialize<List<AdviceSource>>(Record.SourcesJson, AdviceService.Json) ?? [];
     }
+
+    private static string VerdictClass(string verdict) => verdict switch
+    {
+        AdviceItem.Payable => "is-payable",
+        AdviceItem.NotPayable => "is-not-payable",
+        _ => "is-pending",
+    };
 
     private string SourceTitle(int number) => _sources.FirstOrDefault(s => s.Number == number) is { } s ? $"{s.FileName} {s.Location()}\n{s.Text}" : "";
 

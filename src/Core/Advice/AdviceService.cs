@@ -23,6 +23,9 @@ public class AdviceService(IDbContextFactory<AppDbContext> dbFactory, ICaseSourc
     public const string Insufficient = "資料不足，無法建議";
     /// <summary>不知道保單買了哪些條款時，可能引用到沒有投保的附加條款，所以每筆建議都要提醒。</summary>
     public const string NoCoverage = "來源沒有提供承保內容，系統依險種取用全部保單條款。請確認引用的條款確實在這張保單的承保範圍內。";
+    /// <summary>有的項目可以判斷、有的不行時的整案結論。</summary>
+    public const string PartlyPending = "部分項目待確認";
+    public const string NoClaimItems = "來源沒有提供申請項目，系統以整件申請判斷，沒有逐項列出。";
     private const int ChunksPerQuery = 3;
 
     /// <summary>紀錄用的 JSON 格式。中文不轉成 \u 編碼，直接查資料庫時才看得懂。</summary>
@@ -71,7 +74,8 @@ public class AdviceService(IDbContextFactory<AppDbContext> dbFactory, ICaseSourc
                 if (!string.IsNullOrEmpty(update.ModelId)) record.ModelName = update.ModelId;   // 以實際回應的模型為準
             }
 
-            var result = AdvicePrompt.Parse(output.ToString(), file.Kind, sources.Count);
+            var result = AdvicePrompt.Parse(output.ToString(), file, sources.Count);
+            if (file.Kind == CaseKind.Claim && file.ClaimItems is null) result = result with { Confirm = [NoClaimItems, .. result.Confirm] };
             if (file.Coverage is null) result = result with { Confirm = [NoCoverage, .. result.Confirm] };
             (record.Status, record.Conclusion, record.ResultJson) = (AdviceStatus.Completed, result.Conclusion, JsonSerializer.Serialize(result, Json));
         }

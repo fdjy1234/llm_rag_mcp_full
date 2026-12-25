@@ -20,7 +20,7 @@ public class AdviceEvalTests
         Assert.All(Cases, c =>
         {
             var allowed = c.Case.Kind == CaseKind.Claim
-                ? new[] { "建議賠付", "建議部分賠付", "建議不予賠付", AdviceService.Insufficient }
+                ? new[] { "建議賠付", "建議部分賠付", "建議不予賠付", AdviceService.PartlyPending, AdviceService.Insufficient }
                 : ["建議承保", "建議附條件承保", "建議送總公司核定", "建議不予承保", AdviceService.Insufficient];
             Assert.Equal(c.Id, c.Case.CaseNo);
             Assert.NotEmpty(c.Accept);

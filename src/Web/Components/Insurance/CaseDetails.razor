@@ -7,6 +7,13 @@
         <div><dt>@f.Label@if (f.Personal) { <span class="personal">個資，不送給模型</span> }</dt><dd>@f.Value</dd></div>
     }
 </dl>
+@if (Case.ClaimItems is { } claimItems)
+{
+    <h3>申請項目</h3>
+    <ol class="advice-list">
+        @foreach (var i in claimItems) { <li>@i.Name<span class="muted">（申請金額 @(i.Amount ?? "未提供")）</span></li> }
+    </ol>
+}
 @if (Case.Coverage is { } coverage)
 {
     <h3>承保內容</h3>

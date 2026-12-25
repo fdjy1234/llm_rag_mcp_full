@@ -59,10 +59,10 @@ public class HttpCaseSource : ICaseSource
             (c.Fields ?? throw Invalid(caseNo, "fields")).Select((f, i) => new CaseField(
                 Required(f?.Label, caseNo, $"fields[{i}].label"), f!.Value ?? throw Invalid(caseNo, $"fields[{i}].value"),
                 f.Personal ?? throw Invalid(caseNo, $"fields[{i}].personal"))).ToList(),
-            ReadCoverage(c.Coverage, caseNo));
+            ReadCoverage(c.Coverage, caseNo), c.Kind == CaseKind.Claim ? ReadClaimItems(c.ClaimItems, caseNo) : null);
         if (file.Title.Length + file.Summary.Length + file.Fields.Sum(f => f.Label.Length + f.Value.Length)
             + (file.Coverage?.Items.Sum(i => i.Name.Length + (i.InsuredAmount?.Length ?? 0) + (i.Deductible?.Length ?? 0)) ?? 0)
-            + (file.Coverage?.Clauses.Sum(n => n.Length) ?? 0) > MaxTextLength)
+            + (file.Coverage?.Clauses.Sum(n => n.Length) ?? 0) + (file.ClaimItems?.Sum(i => i.Name.Length + (i.Amount?.Length ?? 0)) ?? 0) > MaxTextLength)
             throw new CaseSourceException($"案件 {caseNo} 的內容超過 {MaxTextLength:N0} 字，無法處理。");
         return file;
     }
@@ -77,6 +77,11 @@ public class HttpCaseSource : ICaseSource
             coverage.Items.Select((x, i) => new CoverageItem(Required(x?.Name, caseNo, $"coverage.items[{i}].name"), Optional(x!.InsuredAmount), Optional(x.Deductible))).ToList(),
             coverage.Clauses.Select((x, i) => Required(x, caseNo, $"coverage.clauses[{i}]").Trim()).Distinct().ToList());
     }
+
+    private List<ClaimItem>? ReadClaimItems(List<ClaimItemDto?>? items, string caseNo) =>
+        items is null ? null
+        : items.Count == 0 ? throw Invalid(caseNo, "claimItems")
+        : items.Select((x, i) => new ClaimItem(Required(x?.Name, caseNo, $"claimItems[{i}].name"), Optional(x!.Amount))).ToList();
 
     private static string? Optional(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 
@@ -113,5 +118,6 @@ public class HttpCaseSource : ICaseSource
     private record FieldDto(string? Label, string? Value, bool? Personal);
     private record CoverageItemDto(string? Name, string? InsuredAmount, string? Deductible);
     private record CoverageDto(List<CoverageItemDto?>? Items, List<string?>? Clauses);
-    private record CaseDto(string? CaseNo, CaseKind? Kind, string? Line, DateOnly? BaseDate, string? BaseDateLabel, string? Title, string? Summary, List<FieldDto?>? Fields, CoverageDto? Coverage);
+    private record ClaimItemDto(string? Name, string? Amount);
+    private record CaseDto(string? CaseNo, CaseKind? Kind, string? Line, DateOnly? BaseDate, string? BaseDateLabel, string? Title, string? Summary, List<FieldDto?>? Fields, CoverageDto? Coverage, List<ClaimItemDto?>? ClaimItems);
 }

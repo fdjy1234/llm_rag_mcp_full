@@ -11,13 +11,16 @@ public record CoverageItem(string Name, string? InsuredAmount = null, string? De
 /// <summary>這張保單（或這次要保）的承保內容。Clauses 是適用的保單條款與附加條款名稱，沒有列出的條款不會拿來用。</summary>
 public record Coverage(IReadOnlyList<CoverageItem> Items, IReadOnlyList<string> Clauses);
 
+/// <summary>理賠申請的一個項目。金額是來源給的文字，本系統不計算。</summary>
+public record ClaimItem(string Name, string? Amount = null);
+
 /// <summary>
 /// 從核保理賠系統帶入的案件。BaseDate 決定適用哪一版條款，由來源系統依業務規則給定；
-/// BaseDateLabel 說明它的意義（例如「保單生效日」）。Coverage 為 null 代表來源沒有提供承保內容。
+/// BaseDateLabel 說明它的意義（例如「保單生效日」）。Coverage 為 null 代表來源沒有提供承保內容，ClaimItems 為 null 代表沒有提供申請項目（只有理賠會有）。
 /// </summary>
 public record CaseFile(
     string CaseNo, CaseKind Kind, string Line, DateOnly BaseDate, string BaseDateLabel,
-    string Title, string Summary, IReadOnlyList<CaseField> Fields, Coverage? Coverage = null);
+    string Title, string Summary, IReadOnlyList<CaseField> Fields, Coverage? Coverage = null, IReadOnlyList<ClaimItem>? ClaimItems = null);
 
 /// <summary>案件清單的一列；完整內容要用 GetAsync 另外取得。</summary>
 public record CaseSummary(string CaseNo, CaseKind Kind, string Line, string Title);
