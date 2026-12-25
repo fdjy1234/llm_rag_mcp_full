@@ -1,0 +1,109 @@
+@page "/stats"
+@attribute [Authorize(Roles = RoleSets.Audit)]
+@inject AdviceStatsService Service
+@inject IDialogService Dialogs
+
+<PageTitle>成效統計</PageTitle>
+
+<div class="workspace workspace-single">
+    <section class="panel is-active" aria-label="成效統計">
+        <div class="panel-header">
+            <div>
+                <h1 class="page-title">成效統計</h1>
+                <MudText Typo="Typo.caption" Class="muted">AI 的建議被人員採納的情形。採納率不等於正確率</MudText>
+            </div>
+        </div>
+        <div class="panel-body stats">
+            @if (_error is not null) { <MudAlert Severity="Severity.Error" Variant="Variant.Outlined">讀不到統計：@_error <MudButton Size="Size.Small" OnClick="LoadAsync">再試一次</MudButton></MudAlert> }
+            else if (_stats is null) { <p class="muted">讀取中…</p> }
+            else
+            {
+                <section class="stat-group">
+                    <h2>等待決定的案件：@_stats.PendingCount 件</h2>
+                    <p class="muted">最新的建議還沒有人記錄決定，等最久的在前面。不受下方日期影響。</p>
+                    <ul class="case-list">
+                        @foreach (var p in _stats.Pending.Take(_showAllPending ? int.MaxValue : ShortList))
+                        {
+                            <li @key="p.AdviceId">
+                                <button type="button" class="case-item" @onclick="() => OpenAsync(p.AdviceId, p.CaseNo)">
+                                    <span class="muted">@p.CaseNo · @p.Line · @Waiting(p.CreatedAt)</span>
+                                    <span class="case-title">@p.Conclusion</span>
+                                </button>
+                            </li>
+                        }
+                    </ul>
+                    @if (!_showAllPending && _stats.Pending.Count > ShortList)
+                    {
+                        <MudButton Size="Size.Small" OnClick="() => _showAllPending = true">再顯示 @(_stats.Pending.Count - ShortList) 件</MudButton>
+                    }
+                    else if (_stats.PendingCount > _stats.Pending.Count) { <p class="muted">只列出等最久的 @_stats.Pending.Count 件。</p> }
+                </section>
+
+                <div class="audit-filter">
+                    <MudDatePicker @bind-Date="_from" @bind-Date:after="LoadAsync" Label="開始日期" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
+                    <MudDatePicker @bind-Date="_to" @bind-Date:after="LoadAsync" Label="結束日期" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
+                </div>
+                @if (_stats.Overall.Total == 0)
+                {
+                    <div class="empty-state">
+                        <MudIcon Icon="@Icons.Material.Outlined.QueryStats" Size="Size.Large" />
+                        <div class="empty-title">這段期間沒有建議紀錄</div>
+                    </div>
+                }
+                else
+                {
+                    <DecisionBars Title="整體" Hint="採納率只計算已有決定的建議；修改後採納另外列出。" Groups="@([new AdviceGroup($"全部 {_stats.Overall.Total} 筆", _stats.Overall)])" />
+                    <DecisionBars Title="依險種" Groups="_stats.ByLine" />
+                    <DecisionBars Title="依 AI 的結論" Groups="_stats.ByConclusion" />
+                    <DecisionBars Title="依模型" Hint="各模型處理的案件不同，比較模型請以題庫評估為準。" Groups="_stats.ByModel" />
+
+                    <section class="stat-group">
+                        <h2>最近修改或不採納的原因</h2>
+                        @if (_stats.Objections.Count == 0) { <p class="muted">這段期間沒有。</p> }
+                        <ul class="case-list">
+                            @foreach (var o in _stats.Objections)
+                            {
+                                <li @key="o.AdviceId">
+                                    <button type="button" class="case-item" @onclick="() => OpenAsync(o.AdviceId, o.CaseNo)">
+                                        <span class="muted">@TaiwanTime.FromUtc(o.DecidedAt).ToString("yyyy-MM-dd HH:mm") · @o.CaseNo · @o.Conclusion → @o.Kind.Label()</span>
+                                        <span class="case-title">@o.Reason</span>
+                                    </button>
+                                </li>
+                            }
+                        </ul>
+                    </section>
+                }
+            }
+        </div>
+    </section>
+</div>
+
+@code {
+    private const int ShortList = 5;
+
+    private bool _showAllPending;
+    private AdviceStats? _stats;
+    private string? _error;
+    private DateTime? _from = TaiwanTime.Now.Date.AddDays(-89), _to;
+    private int _load;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        var load = ++_load;
+        AdviceStats? stats = null;
+        string? error = null;
+        try { stats = await Service.GetAsync(ToDate(_from), ToDate(_to)); }
+        catch (Exception ex) { error = ex.Message; }
+        if (load == _load) (_stats, _error) = (stats, error);   // 連續改日期時，較慢的舊結果不能蓋掉新的
+    }
+
+    private static DateOnly? ToDate(DateTime? value) => value is { } v ? DateOnly.FromDateTime(v) : null;
+
+    private static string Waiting(DateTime createdAt) => (DateTime.UtcNow - createdAt).Days is var days and > 0 ? $"等了 {days} 天" : "不到一天";
+
+    private async Task OpenAsync(Guid id, string caseNo) => await Dialogs.ShowAsync<AuditRecordDialog>($"{caseNo} 的建議紀錄",
+        new DialogParameters<AuditRecordDialog> { { x => x.RecordId, id } },
+        new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseOnEscapeKey = true, CloseButton = true });
+}

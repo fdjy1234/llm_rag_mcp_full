@@ -459,3 +459,18 @@ h1:focus { outline: none; }   /* 換頁時由程式移到標題的焦點，不�
     .app-bar .status-chips .mud-chip { margin: 0 2px; padding: 0 6px; }
     .app-bar .mud-icon-button { padding: 8px; }
 }
+
+/* ===== 成效統計 ===== */
+.stats { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; align-content: start; }
+.stats > * { width: 100%; max-width: 900px; }
+.stat-group h2 { margin: 0 0 4px; font-size: 1.05rem; }
+.stat-group p { margin: 0 0 8px; }
+.stat-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 18px; }
+.stat-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; overflow-wrap: anywhere; }
+.stat-bar { display: flex; gap: 2px; height: 14px; margin: 6px 0; border-radius: 4px; overflow: hidden; background: var(--mud-palette-lines-default); }
+.stat-bar span { flex-basis: 0; min-width: 3px; }
+.stat-legend { display: flex; flex-wrap: wrap; gap: 2px 16px; font-size: 0.875rem; }
+.stat-legend i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 2px; }
+.is-accepted { background: #4A74E8; }
+.is-modified { background: #8A93A6; }
+.is-rejected { background: #D9483E; }
