@@ -7,6 +7,7 @@
 @inject AdviceService Advice
 @inject NavigationManager Nav
 @inject ISnackbar Snackbar
+@using System.Text.Json
 
 <PageTitle>案件建議</PageTitle>
 
@@ -20,12 +21,13 @@
             @if (Source.IsSimulated) { <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined">模擬資料</MudChip> }
         </div>
         <div class="panel-body">
-            <MudTextField @bind-Value="_filter" Label="搜尋案件" Placeholder="編號、險種或案由" Immediate="true" Clearable="true"
+            <MudTextField Value="_filter" ValueChanged="(string v) => SearchAsync(v)" DebounceInterval="300" Label="搜尋案件" Placeholder="編號、險種或案由" Immediate="true" Clearable="true"
                           Variant="Variant.Outlined" Margin="Margin.Dense" />
-            @if (_loadError is not null) { <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Class="mt-3">讀不到案件：@_loadError。請重新整理頁面再試。</MudAlert> }
-            else if (!Filtered.Any()) { <p class="muted mt-3">沒有符合的案件。</p> }
+            @if (_loadError is not null) { <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Class="mt-3">@_loadError<MudButton Size="Size.Small" OnClick="() => SearchAsync(_filter)">再試一次</MudButton></MudAlert> }
+            else if (_cases is null) { <p class="muted mt-3">讀取中…</p> }
+            else if (_cases.Count == 0) { <p class="muted mt-3">沒有符合的案件。</p> }
             <ul class="case-list">
-                @foreach (var c in Filtered)
+                @foreach (var c in _loadError is null ? _cases ?? [] : [])
                 {
                     <li @key="c.CaseNo">
                         <a href="@($"cases/{Uri.EscapeDataString(c.CaseNo)}")" class="case-item @(c.CaseNo == CaseNo ? "is-current" : "")" aria-current="@(c.CaseNo == CaseNo ? "true" : null)">
@@ -36,6 +38,7 @@
                     </li>
                 }
             </ul>
+            @if (_loadError is null && _cases?.Count >= ICaseSource.MaxResults) { <p class="muted">只顯示前 @ICaseSource.MaxResults 筆，請輸入關鍵字縮小範圍。</p> }
         </div>
     </section>
 
@@ -44,8 +47,8 @@
         {
             <div class="empty-state">
                 <MudIcon Icon="@Icons.Material.Outlined.Assignment" Size="Size.Large" />
-                <div class="empty-title">@(CaseNo is null ? "選擇一個案件" : $"找不到案件 {CaseNo}")</div>
-                <div class="muted">系統會依案件的基準日選用條款版本，再提出建議。</div>
+                <div class="empty-title">@(CaseNo is null ? "選擇一個案件" : _loading ? "讀取中…" : _error is not null ? $"讀不到案件 {CaseNo}" : $"找不到案件 {CaseNo}")</div>
+                <div class="muted" role="status">@(_error ?? "系統會依案件的基準日選用條款版本，再提出建議。")</div>
                 @if (CaseNo is not null) { <MudButton Href="cases">返回案件清單</MudButton> }
             </div>
         }
@@ -110,37 +113,48 @@
 @code {
     [Parameter] public string? CaseNo { get; set; }
 
-    private IReadOnlyList<CaseFile> _cases = [];
+    private IReadOnlyList<CaseSummary>? _cases;
     private CaseFile? _case;
     private IReadOnlyList<AdviceRecord> _records = [];
     private AdviceRecord? _shown;
     private string _filter = "", _notes = "";
     private string? _loadError, _error, _running;
     private CancellationTokenSource? _cts;
-    private bool _disposed;
+    private bool _disposed, _loading;
+    private int _search;
 
-    private IEnumerable<CaseFile> Filtered => string.IsNullOrWhiteSpace(_filter) ? _cases : _cases.Where(c =>
-        $"{c.CaseNo} {c.Line} {c.Title}".Contains(_filter.Trim(), StringComparison.OrdinalIgnoreCase));
+    protected override Task OnInitializedAsync() => SearchAsync("");
 
-    protected override async Task OnInitializedAsync()
+    private async Task SearchAsync(string? query)
     {
-        try { _cases = await Source.ListAsync(); }
-        catch (Exception ex) { _loadError = ex.Message; }
+        _filter = query ?? "";
+        var search = ++_search;
+        IReadOnlyList<CaseSummary>? cases = null;
+        string? error = null;
+        try { cases = await Source.SearchAsync(_filter.Trim(), await ActorAsync()); }
+        catch (Exception ex) { error = Describe(ex); }
+        if (search == _search) (_cases, _loadError) = (cases, error);   // 較慢的舊結果不能蓋掉新的
     }
+
+    private Task<Actor> ActorAsync() => Me.RequireActorAsync(UserRoles.Handler | UserRoles.Supervisor);
+
+    private static string Describe(Exception ex) => ex is CaseSourceException or AccountException ? ex.Message : $"讀取案件時發生錯誤：{ex.Message}";
 
     protected override async Task OnParametersSetAsync()
     {
         if (_case is not null && _case.CaseNo == CaseNo) return;
         (_case, _records, _shown, _error, _notes) = (null, [], null, null, "");
         if (CaseNo is not { } requested) return;
+        _loading = true;
         try
         {
-            var found = await Source.GetAsync(requested);
+            var found = await Source.GetAsync(requested, await ActorAsync());
             if (CaseNo != requested) return;   // 等待時已切換到別的案件
             _case = found;
             await LoadRecordsAsync();
         }
-        catch (Exception ex) { _error = ex.Message; }
+        catch (Exception ex) { if (CaseNo == requested) _error = Describe(ex); }
+        finally { if (CaseNo == requested) _loading = false; }
     }
 
     private async Task LoadRecordsAsync()
@@ -159,8 +173,8 @@
         _cts = new CancellationTokenSource();
         string? error = null;
         AdviceRecord? record = null;
-        try { record = await Advice.GenerateAsync(caseNo, _notes, await Me.RequireActorAsync(UserRoles.Handler | UserRoles.Supervisor), _cts.Token); }
-        catch (Exception ex) when (ex is AdviceException or AccountException) { error = ex.Message; }
+        try { record = await Advice.GenerateAsync(caseNo, _notes, await ActorAsync(), _cts.Token); }
+        catch (Exception ex) when (ex is AdviceException or CaseSourceException or AccountException) { error = ex.Message; }
         catch (Exception ex) { error = $"建議沒有保存，因此不顯示：{ex.Message}"; }
         finally { _running = null; }
 
@@ -173,6 +187,7 @@
         _error = error;
         if (record is null) return;
         _shown = record;
+        _case = JsonSerializer.Deserialize<CaseFile>(record.CaseJson, AdviceService.Json);   // 顯示產生建議時實際使用的內容，來源可能已更新
         await LoadRecordsAsync();
     }
 

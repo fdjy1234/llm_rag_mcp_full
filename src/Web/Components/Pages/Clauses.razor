@@ -80,7 +80,6 @@
 
 @code {
     private IReadOnlyList<Clause> _clauses = [];
-    private IReadOnlyList<string> _caseLines = [];
     private string? _line, _name, _error;
     private ClauseKind _kind;
     private DateTime? _from;
@@ -96,8 +95,6 @@
     {
         _canEdit = (await Auth).User.IsInRole(RoleSets.Clauses);
         await LoadAsync();
-        try { _caseLines = (await Source.ListAsync()).Select(c => c.Line).Distinct().ToList(); }
-        catch { /* 只是輸入建議，來源系統連不上時仍可自行輸入 */ }
         _timer = new Timer(_ => InvokeAsync(PollAsync), null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2));
     }
 
@@ -111,7 +108,7 @@
     }
 
     private Task<IEnumerable<string>> SearchLinesAsync(string? text, CancellationToken ct) =>
-        Task.FromResult(Matching(_caseLines.Concat(_clauses.Select(c => c.Line)), text));
+        Task.FromResult(Matching(_clauses.Select(c => c.Line), text));
 
     private Task<IEnumerable<string>> SearchNamesAsync(string? text, CancellationToken ct) =>
         Task.FromResult(Matching(_clauses.Where(c => c.Line == _line).Select(c => c.Name).Concat(Enum.GetValues<ClauseKind>().Select(k => k.Label())), text));

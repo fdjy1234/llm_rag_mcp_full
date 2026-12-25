@@ -14,9 +14,12 @@ public class SimulatedCaseSource : ICaseSource
     public string Name => "模擬核保理賠系統";
     public bool IsSimulated => true;
 
-    public Task<IReadOnlyList<CaseFile>> ListAsync(CancellationToken ct = default) => Task.FromResult(Cases);
+    public Task<IReadOnlyList<CaseSummary>> SearchAsync(string query, Actor actor, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<CaseSummary>>(Cases
+            .Where(c => $"{c.CaseNo} {c.Line} {c.Title}".Contains(query.Trim(), StringComparison.OrdinalIgnoreCase))
+            .Take(ICaseSource.MaxResults).Select(c => new CaseSummary(c.CaseNo, c.Kind, c.Line, c.Title)).ToList());
 
-    public Task<CaseFile?> GetAsync(string caseNo, CancellationToken ct = default) =>
+    public Task<CaseFile?> GetAsync(string caseNo, Actor actor, CancellationToken ct = default) =>
         Task.FromResult(Cases.FirstOrDefault(c => c.CaseNo == caseNo));
 
     internal static string ReadText(string name)

@@ -33,7 +33,7 @@ public class AdviceService(IDbContextFactory<AppDbContext> dbFactory, ICaseSourc
     {
         (caseNo, notes) = (caseNo.Trim(), notes.Trim());
         if (string.IsNullOrWhiteSpace(actor.Name)) throw new AdviceException("請填寫承辦人員姓名。");
-        var file = await cases.GetAsync(caseNo, ct) ?? throw new AdviceException($"找不到案件 {caseNo}。");
+        var file = await cases.GetAsync(caseNo, actor, ct) ?? throw new AdviceException($"找不到案件 {caseNo}。");
         var versions = await SelectVersionsAsync(file, ct);
 
         var metadata = chat.GetService(typeof(ChatClientMetadata)) as ChatClientMetadata;
