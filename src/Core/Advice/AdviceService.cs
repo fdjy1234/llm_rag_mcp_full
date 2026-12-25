@@ -21,6 +21,8 @@ namespace LlmRag.Core.Advice;
 public class AdviceService(IDbContextFactory<AppDbContext> dbFactory, ICaseSource cases, SearchService search, ModelGateway models)
 {
     public const string Insufficient = "資料不足，無法建議";
+    /// <summary>不知道保單買了哪些條款時，可能引用到沒有投保的附加條款，所以每筆建議都要提醒。</summary>
+    public const string NoCoverage = "來源沒有提供承保內容，系統依險種取用全部保單條款。請確認引用的條款確實在這張保單的承保範圍內。";
     private const int ChunksPerQuery = 3;
 
     /// <summary>紀錄用的 JSON 格式。中文不轉成 \u 編碼，直接查資料庫時才看得懂。</summary>
@@ -70,6 +72,7 @@ public class AdviceService(IDbContextFactory<AppDbContext> dbFactory, ICaseSourc
             }
 
             var result = AdvicePrompt.Parse(output.ToString(), file.Kind, sources.Count);
+            if (file.Coverage is null) result = result with { Confirm = [NoCoverage, .. result.Confirm] };
             (record.Status, record.Conclusion, record.ResultJson) = (AdviceStatus.Completed, result.Conclusion, JsonSerializer.Serialize(result, Json));
         }
         catch (Exception ex)
@@ -91,7 +94,7 @@ public class AdviceService(IDbContextFactory<AppDbContext> dbFactory, ICaseSourc
 
     /// <summary>
     /// 每份條款取生效日不晚於基準日的最新一版。最新一版還不能用時直接拒絕，絕不退回舊版。
-    /// 理賠只看保單條款，而且一定要有；核保另外一定要有核保準則。
+    /// 理賠只看保單條款，而且一定要有；核保另外一定要有核保準則。來源列出的條款缺一份就拒絕，不略過。
     /// </summary>
     private async Task<IReadOnlyList<Document>> SelectVersionsAsync(CaseFile file, CancellationToken ct)
     {
@@ -104,8 +107,11 @@ public class AdviceService(IDbContextFactory<AppDbContext> dbFactory, ICaseSourc
                 ClauseId = d.ClauseId, Clause = d.Clause, EffectiveFrom = d.EffectiveFrom,
             })
             .ToListAsync(ct);
-        var versions = ClauseService.Applicable(candidates, file.Kind, file.BaseDate).OrderBy(d => d.FileName).ToList();
+        var versions = ClauseService.Applicable(candidates, file.Kind, file.BaseDate, file.Coverage).OrderBy(d => d.FileName).ToList();
 
+        var missing = (file.Coverage?.Clauses ?? []).Except(versions.Where(v => v.Clause!.Kind == ClauseKind.PolicyTerms).Select(v => v.Clause!.Name)).ToList();
+        if (missing.Count > 0)
+            throw new AdviceException($"這張保單適用的條款「{string.Join("」「", missing)}」，在「{file.Line}」沒有 {file.BaseDate:yyyy-MM-dd}（{file.BaseDateLabel}）適用的版本，請先到「條款」頁新增。");
         var required = file.Kind == CaseKind.Claim ? ClauseKind.PolicyTerms : ClauseKind.UnderwritingGuide;
         if (!versions.Any(v => v.Clause!.Kind == required))
             throw new AdviceException($"「{file.Line}」沒有在 {file.BaseDate:yyyy-MM-dd}（{file.BaseDateLabel}）適用的{required.Label()}，請先到「條款」頁新增。");

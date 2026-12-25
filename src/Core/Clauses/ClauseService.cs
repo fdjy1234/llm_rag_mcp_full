@@ -17,10 +17,13 @@ public class ClauseService(IDbContextFactory<AppDbContext> dbFactory, DocumentSe
 
     /// <summary>
     /// 從同一險種的版本中，選出案件適用的：每份條款取生效日不晚於基準日的最新一版。理賠只看保單條款，核保也看核保準則。
+    /// 來源有列出保單適用的條款時，保單條款只取列出的；核保準則不是保單內容，一律依險種取用。
     /// 產生建議與檢查建議是否過時都用這裡，兩邊才不會不一致。
     /// </summary>
-    internal static IEnumerable<Document> Applicable(IEnumerable<Document> versions, CaseKind kind, DateOnly baseDate) => versions
-        .Where(d => d.EffectiveFrom <= baseDate && (kind == CaseKind.Underwriting || d.Clause!.Kind == ClauseKind.PolicyTerms))
+    internal static IEnumerable<Document> Applicable(IEnumerable<Document> versions, CaseKind kind, DateOnly baseDate, Coverage? coverage) => versions
+        .Where(d => d.EffectiveFrom <= baseDate && (d.Clause!.Kind == ClauseKind.PolicyTerms
+            ? coverage is null || coverage.Clauses.Contains(d.Clause.Name)
+            : kind == CaseKind.Underwriting))
         .GroupBy(d => d.ClauseId).Select(g => g.MaxBy(d => d.EffectiveFrom)!);
 
     /// <summary>

@@ -37,8 +37,8 @@ public class AdviceEvalTests
     {
         var missing = Cases.SelectMany(c => c.Evidence.Select(e => (c.Id, c.Case, Text: e))).Where(x =>
         {
-            var chunks = SampleClause.All.Where(s => s.Line == x.Case.Line && s.EffectiveFrom <= x.Case.BaseDate && (x.Case.Kind == CaseKind.Underwriting || s.Kind == ClauseKind.PolicyTerms))
-                .GroupBy(s => s.Kind).Select(g => g.MaxBy(s => s.EffectiveFrom)!)
+            var chunks = SampleClause.All.Where(s => s.Line == x.Case.Line && s.EffectiveFrom <= x.Case.BaseDate && (s.Kind == ClauseKind.PolicyTerms ? x.Case.Coverage!.Clauses.Contains(s.Name) : x.Case.Kind == CaseKind.Underwriting))
+                .GroupBy(s => s.Name).Select(g => g.MaxBy(s => s.EffectiveFrom)!)
                 .SelectMany(s => MarkdownChunker.Split(System.Text.Encoding.UTF8.GetString(s.ReadBytes()), s.File));
             return Scoring.RankOf(chunks.Select(c => new RankedChunk("", c)).ToList(), new Evidence("", x.Text)) is null;
         });

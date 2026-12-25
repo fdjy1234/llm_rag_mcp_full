@@ -22,7 +22,7 @@ public class AdviceServiceTests(PostgresFixture pg)
 
     private sealed record Rig(AdviceService Advice, DocumentService Docs, ClauseService Clauses, ScriptedChatClient Model, TestDbFactory Factory, FakeEmbedder Queries);
 
-    private async Task<Rig> CreateAsync(string? reply = Good, bool loadClauses = true)
+    private async Task<Rig> CreateAsync(string? reply = Good, bool loadClauses = true, ICaseSource? cases = null)
     {
         var (factory, _) = await TestDb.CreateAsync(pg);
         var docs = new DocumentService(factory, new FakeEmbedder());
@@ -32,7 +32,7 @@ public class AdviceServiceTests(PostgresFixture pg)
                 await docs.ProcessAsync((await clauses.QueueVersionAsync(c.Line, c.Name, c.Kind, c.EffectiveFrom, c.File, c.ReadBytes(), new Actor("條管"))).DocumentId);
         var model = new ScriptedChatClient((_, _, _) => reply is null ? throw new HttpRequestException("model down") : [ScriptedChatClient.Text(reply)]);
         var queries = new FakeEmbedder();
-        return new Rig(new AdviceService(factory, new SimulatedCaseSource(), new SearchService(factory, queries), new ModelGateway(model)), docs, clauses, model, factory, queries);
+        return new Rig(new AdviceService(factory, cases ?? new SimulatedCaseSource(), new SearchService(factory, queries), new ModelGateway(model)), docs, clauses, model, factory, queries);
     }
 
     private static AdviceResult Result(AdviceRecord r) => JsonSerializer.Deserialize<AdviceResult>(r.ResultJson!, JsonSerializerOptions.Web)!;
@@ -50,6 +50,77 @@ public class AdviceServiceTests(PostgresFixture pg)
         Assert.All(Sources(record), s => Assert.Equal(DateOnly.Parse(version), s.EffectiveFrom));
         Assert.Contains(expected, record.Prompt);
         Assert.DoesNotContain(other, record.Prompt);
+    }
+
+    /// <summary>回傳改過承保內容的模擬案件。</summary>
+    private sealed class WithCoverage(Coverage? coverage) : ICaseSource
+    {
+        private readonly SimulatedCaseSource _inner = new();
+        public string Name => "測試";
+        public bool IsSimulated => true;
+        public Task<IReadOnlyList<CaseSummary>> SearchAsync(string query, Actor actor, CancellationToken ct = default) => _inner.SearchAsync(query, actor, ct);
+        public async Task<CaseFile?> GetAsync(string caseNo, Actor actor, CancellationToken ct = default) =>
+            (await _inner.GetAsync(caseNo, actor, ct))! with { Coverage = coverage };
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Generate_UsesOnlyThePolicysClauses(bool withRider)
+    {
+        var rig = await CreateAsync(cases: new WithCoverage(new([new("倉庫內貨物", "4,000,000 元")], withRider ? ["保單條款", "營業中斷附加條款"] : ["保單條款"])));
+
+        var record = await rig.Advice.GenerateAsync("CLM-2026-0004", "", new Actor("王承辦"));
+
+        Assert.Equal(withRider, Sources(record).Any(s => s.FileName.Contains("營業中斷")));
+        Assert.Equal(withRider ? 2 : 1, record.DocumentIds.Length);
+        Assert.Contains("倉庫內貨物（保險金額：4,000,000 元", record.Prompt);
+        Assert.DoesNotContain(AdviceService.NoCoverage, Result(record).Confirm);
+    }
+
+    [Fact]
+    public async Task Generate_WithoutCoverage_UsesTheWholeLine_AndSaysSo()
+    {
+        var rig = await CreateAsync(cases: new WithCoverage(null));
+
+        var record = await rig.Advice.GenerateAsync("CLM-2026-0004", "", new Actor("王承辦"));
+
+        Assert.Equal(2, record.DocumentIds.Length);
+        Assert.Equal(AdviceService.NoCoverage, Result(record).Confirm[0]);
+    }
+
+    [Theory]
+    [InlineData("CLM-2026-0004")]
+    [InlineData("UW-2026-0001")]
+    public async Task Generate_ListedClauseNotFound_IsRefused(string caseNo)
+    {
+        var rig = await CreateAsync(cases: new WithCoverage(new([new("貨物")], ["保單條款", "地震附加條款"])));
+
+        var ex = await Assert.ThrowsAsync<AdviceException>(() => rig.Advice.GenerateAsync(caseNo, "", new Actor("王承辦")));
+
+        Assert.Contains("地震附加條款", ex.Message);
+        Assert.Empty(rig.Model.Seen);
+    }
+
+    [Fact]
+    public async Task Generate_UnderwritingGuide_IsUsedEvenIfNotListed()
+    {
+        var rig = await CreateAsync("""{"conclusion":"建議附條件承保","reasons":[{"text":"x","sources":[1]}]}""");
+
+        var record = await rig.Advice.GenerateAsync("UW-2026-0001", "", new Actor("王承辦"));
+
+        Assert.Contains(Sources(record), s => s.FileName.Contains("核保準則"));
+        Assert.DoesNotContain(Sources(record), s => s.FileName.Contains("營業中斷"));
+    }
+
+    [Fact]
+    public async Task Generate_MasksPersonalDataInCoverage()
+    {
+        var rig = await CreateAsync(cases: new WithCoverage(new([new("虛構貿易有限公司的貨物")], ["保單條款"])));
+
+        await rig.Advice.GenerateAsync("CLM-2026-0004", "", new Actor("王承辦"));
+
+        Assert.DoesNotContain("虛構貿易有限公司", string.Join('\n', rig.Model.Seen.SelectMany(m => m).Select(m => m.Text).Concat(rig.Queries.Seen)));
     }
 
     [Fact]

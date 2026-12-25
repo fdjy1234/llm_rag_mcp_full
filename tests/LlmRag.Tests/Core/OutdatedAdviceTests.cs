@@ -24,12 +24,12 @@ public class OutdatedAdviceTests(PostgresFixture pg)
         }
 
         public async Task AdviceAsync(string caseNo, DateOnly baseDate, Guid[] used, string kind = "Claim", int minute = 0, AdviceStatus status = AdviceStatus.Completed,
-            string login = "wang", string? decidedBy = null)
+            string login = "wang", string? decidedBy = null, string caseJson = "{}")
         {
             await using var db = Factory.CreateDbContext();
             db.AdviceRecords.Add(new AdviceRecord
             {
-                CaseNo = caseNo, CaseKind = kind, Line = "車險", BaseDate = baseDate, DocumentIds = used, Status = status, Conclusion = "建議賠付", CaseJson = "{}",
+                CaseNo = caseNo, CaseKind = kind, Line = "車險", BaseDate = baseDate, DocumentIds = used, Status = status, Conclusion = "建議賠付", CaseJson = caseJson,
                 ActorLogin = login, CreatedAt = new DateTime(2026, 8, 2, 0, minute, 0, DateTimeKind.Utc),
                 Decisions = decidedBy is null ? [] : [new AdviceDecision { ActorLogin = decidedBy, Kind = AdviceDecisionKind.Accepted, Reason = "可" }],
             });
@@ -100,6 +100,20 @@ public class OutdatedAdviceTests(PostgresFixture pg)
         await rig.VersionAsync(V2, name: "附加條款");
 
         Assert.Equal(new VersionChange("附加條款", null, V2), Assert.Single(Assert.Single(await rig.Service.ListAsync()).Changes));
+    }
+
+    [Fact]
+    public async Task ClauseOutsideThePolicy_DoesNotMakeAdviceOutdated()
+    {
+        var rig = await CreateAsync();
+        var old = await rig.VersionAsync(V1);
+        await rig.AdviceAsync("C1", Case, [old], caseJson: """{"coverage":{"items":[{"name":"車體"}],"clauses":["保單條款"]}}""");
+
+        await rig.VersionAsync(V1, "免追償附加條款");
+        Assert.Empty(await rig.Service.ListAsync());
+
+        await rig.VersionAsync(V2);   // 保單列出的條款有新版時仍要提醒
+        Assert.Equal("保單條款", (await rig.Service.ListAsync()).Single().Changes.Single().Clause);
     }
 
     [Fact]

@@ -8,7 +8,7 @@ namespace LlmRag.Core.Advice;
 internal static class AdvicePrompt
 {
     /// <summary>改了下面任何提示詞、查詢或檢查規則就換這個值；查核紀錄靠它分辨是哪一版產生的。</summary>
-    public const string Version = "v2";
+    public const string Version = "v3";
 
     public static IReadOnlyList<string> Conclusions(CaseKind kind) => kind == CaseKind.Claim
         ? ["建議賠付", "建議部分賠付", "建議不予賠付", AdviceService.Insufficient]
@@ -20,6 +20,7 @@ internal static class AdvicePrompt
         yield return Mask(c, c.Title);
         yield return Mask(c, c.Summary);
         if (notes.Length > 0) yield return Mask(c, notes);
+        if (c.Coverage is not null) yield return Mask(c, string.Join(' ', c.Coverage.Items.Select(i => i.Name)));
         foreach (var topic in c.Kind == CaseKind.Claim
             ? new[] { "承保範圍", "不保事項 不負賠償責任", "自負額", "事故通知義務", "理賠應備文件" }
             : ["一般承保條件", "附條件承保 加費", "應送總公司核定", "不予承保", "要保應備文件"])
@@ -33,6 +34,7 @@ internal static class AdvicePrompt
         - 只能依據「條款段落」的內容，不可使用其他知識，也不可推測段落沒寫的規定。
         - 每一條理由都要在 sources 列出依據的段落編號。
         - 逐一檢查承保條件、不保事項、自負額、期限與應備文件，並比對案件事實。
+        - 案件有「承保內容」時，逐一比對案件的標的與損失是否在承保項目內，並說明不在其中的部分；保單的自負額與條款不同時，列在 confirm。
         - 案件缺少的文件或事實列在 missing；需要人員判斷或查證的事項列在 confirm。
         - 不要計算保費或理賠金額。
         - 段落不足以判斷時，conclusion 填「{{AdviceService.Insufficient}}」。
@@ -62,6 +64,13 @@ internal static class AdvicePrompt
         sb.AppendLine($"案由：{Mask(c, c.Title)}");
         sb.AppendLine($"摘要：{Mask(c, c.Summary)}");
         foreach (var f in c.Fields.Where(f => !f.Personal)) sb.AppendLine($"{f.Label}：{Mask(c, f.Value)}");
+        if (c.Coverage is { } coverage)
+        {
+            sb.AppendLine("承保內容：");
+            foreach (var i in coverage.Items)
+                sb.AppendLine($"- {Mask(c, i.Name)}（保險金額：{Mask(c, i.InsuredAmount ?? "未提供")}；自負額：{Mask(c, i.Deductible ?? "未提供，依條款")}）");
+            sb.AppendLine($"適用的保單條款：{string.Join("、", coverage.Clauses)}");
+        }
         if (notes.Length > 0) sb.AppendLine($"承辦人員補充：{Mask(c, notes)}");
         return sb.ToString();
     }
