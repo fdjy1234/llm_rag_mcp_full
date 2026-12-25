@@ -18,7 +18,7 @@ namespace LlmRag.Tests.Core;
 [Collection("postgres")]
 public class AdviceServiceTests(PostgresFixture pg)
 {
-    private const string Good = """{"conclusion":"建議部分賠付","summary":"扣除自負額","reasons":[{"text":"屬碰撞","sources":[1]}],"missing":["發票"],"confirm":["金額"]}""";
+    private const string Good = """{"summary":"扣除自負額","items":[{"item":1,"verdict":"可賠付","reason":"屬碰撞","sources":[1],"documents":["修車發票"]}],"reasons":[{"text":"自負額","sources":[1]}],"missing":["發票"],"confirm":["金額"]}""";
 
     private sealed record Rig(AdviceService Advice, DocumentService Docs, ClauseService Clauses, ScriptedChatClient Model, TestDbFactory Factory, FakeEmbedder Queries);
 
@@ -52,23 +52,25 @@ public class AdviceServiceTests(PostgresFixture pg)
         Assert.DoesNotContain(other, record.Prompt);
     }
 
-    /// <summary>回傳改過承保內容的模擬案件。</summary>
-    private sealed class WithCoverage(Coverage? coverage) : ICaseSource
+    /// <summary>回傳改過的模擬案件。</summary>
+    private sealed class Modified(Func<CaseFile, CaseFile> change) : ICaseSource
     {
         private readonly SimulatedCaseSource _inner = new();
         public string Name => "測試";
         public bool IsSimulated => true;
         public Task<IReadOnlyList<CaseSummary>> SearchAsync(string query, Actor actor, CancellationToken ct = default) => _inner.SearchAsync(query, actor, ct);
         public async Task<CaseFile?> GetAsync(string caseNo, Actor actor, CancellationToken ct = default) =>
-            (await _inner.GetAsync(caseNo, actor, ct))! with { Coverage = coverage };
+            change((await _inner.GetAsync(caseNo, actor, ct))!);
     }
+
+    private static Modified WithCoverage(Coverage? coverage) => new(c => c with { Coverage = coverage });
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Generate_UsesOnlyThePolicysClauses(bool withRider)
     {
-        var rig = await CreateAsync(cases: new WithCoverage(new([new("倉庫內貨物", "4,000,000 元")], withRider ? ["保單條款", "營業中斷附加條款"] : ["保單條款"])));
+        var rig = await CreateAsync(cases: WithCoverage(new([new("倉庫內貨物", "4,000,000 元")], withRider ? ["保單條款", "營業中斷附加條款"] : ["保單條款"])));
 
         var record = await rig.Advice.GenerateAsync("CLM-2026-0004", "", new Actor("王承辦"));
 
@@ -81,7 +83,7 @@ public class AdviceServiceTests(PostgresFixture pg)
     [Fact]
     public async Task Generate_WithoutCoverage_UsesTheWholeLine_AndSaysSo()
     {
-        var rig = await CreateAsync(cases: new WithCoverage(null));
+        var rig = await CreateAsync(cases: WithCoverage(null));
 
         var record = await rig.Advice.GenerateAsync("CLM-2026-0004", "", new Actor("王承辦"));
 
@@ -94,7 +96,7 @@ public class AdviceServiceTests(PostgresFixture pg)
     [InlineData("UW-2026-0001")]
     public async Task Generate_ListedClauseNotFound_IsRefused(string caseNo)
     {
-        var rig = await CreateAsync(cases: new WithCoverage(new([new("貨物")], ["保單條款", "地震附加條款"])));
+        var rig = await CreateAsync(cases: WithCoverage(new([new("貨物")], ["保單條款", "地震附加條款"])));
 
         var ex = await Assert.ThrowsAsync<AdviceException>(() => rig.Advice.GenerateAsync(caseNo, "", new Actor("王承辦")));
 
@@ -116,7 +118,7 @@ public class AdviceServiceTests(PostgresFixture pg)
     [Fact]
     public async Task Generate_MasksPersonalDataInCoverage()
     {
-        var rig = await CreateAsync(cases: new WithCoverage(new([new("虛構貿易有限公司的貨物")], ["保單條款"])));
+        var rig = await CreateAsync(cases: WithCoverage(new([new("虛構貿易有限公司的貨物")], ["保單條款"])));
 
         await rig.Advice.GenerateAsync("CLM-2026-0004", "", new Actor("王承辦"));
 
@@ -131,7 +133,7 @@ public class AdviceServiceTests(PostgresFixture pg)
         var id = (await rig.Advice.GenerateAsync("CLM-2026-0001", "已電話確認", new Actor("王承辦"))).Id;
 
         var r = (await rig.Advice.GetAsync(id))!;
-        Assert.Equal((AdviceStatus.Completed, "建議部分賠付", "王承辦", false), (r.Status, r.Conclusion, r.Actor, r.ActorVerified));
+        Assert.Equal((AdviceStatus.Completed, "建議賠付", "王承辦", false), (r.Status, r.Conclusion, r.Actor, r.ActorVerified));
         Assert.Contains("路口碰撞", JsonSerializer.Deserialize<CaseFile>(r.CaseJson, AdviceService.Json)!.Title);
         Assert.Contains("已電話確認", r.Prompt);
         Assert.Equal(Good, r.RawOutput);
@@ -199,7 +201,7 @@ public class AdviceServiceTests(PostgresFixture pg)
     [Fact]
     public async Task Generate_ToleratesMissingAndNullFields()
     {
-        var rig = await CreateAsync("""<think>先看 {條款}</think>{"conclusion":"建議賠付","reasons":[null,{"text":"屬碰撞","sources":[1]},{"text":"無依據"}],"missing":null}""");
+        var rig = await CreateAsync("""<think>先看 {條款}</think>{"items":[null,{"item":1,"verdict":"可賠付","sources":[1]}],"reasons":[null,{"text":"屬碰撞","sources":[1]},{"text":"無依據"}],"missing":null}""");
 
         var result = Result(await rig.Advice.GenerateAsync("CLM-2026-0001", "", new Actor("王承辦")));
 
@@ -226,9 +228,12 @@ public class AdviceServiceTests(PostgresFixture pg)
     }
 
     [Theory]
-    [InlineData("""{"conclusion":"建議賠付","summary":"x","reasons":[{"text":"沒有依據","sources":[]}],"missing":[],"confirm":[]}""")]
-    [InlineData("""{"conclusion":"建議賠付","summary":"x","reasons":[{"text":"捏造","sources":[99]}],"missing":[],"confirm":[]}""")]
-    [InlineData("""{"conclusion":"隨便賠","summary":"x","reasons":[{"text":"屬碰撞","sources":[1]}],"missing":[],"confirm":[]}""")]
+    [InlineData("""{"items":[{"item":1,"verdict":"可賠付","reason":"沒有依據","sources":[]}]}""")]
+    [InlineData("""{"items":[{"item":1,"verdict":"不賠付","reason":"捏造","sources":[99]}]}""")]
+    [InlineData("""{"items":[{"item":1,"verdict":"隨便賠","reason":"屬碰撞","sources":[1]}]}""")]
+    [InlineData("""{"items":[{"item":1,"verdict":"可賠付","sources":[1]},{"item":1,"verdict":"不賠付","sources":[1]}]}""")]
+    [InlineData("""{"items":[{"item":7,"verdict":"可賠付","reason":"多出來的項目","sources":[1]}]}""")]
+    [InlineData("""{"conclusion":"建議賠付","items":[]}""")]
     public async Task Generate_WithoutValidBasisOrConclusion_IsInsufficient(string reply)
     {
         var rig = await CreateAsync(reply);
@@ -237,8 +242,79 @@ public class AdviceServiceTests(PostgresFixture pg)
 
         Assert.Equal(AdviceService.Insufficient, record.Conclusion);
         Assert.Equal(AdviceService.Insufficient, Result(record).Conclusion);
-        Assert.DoesNotContain(Result(record).Reasons, r => r.Sources.Contains(99));
+        var item = Assert.Single(Result(record).Items!);
+        Assert.Equal(AdviceItem.Pending, item.Verdict);
+        Assert.NotNull(item.Note);
+        Assert.DoesNotContain(99, item.Sources);
         Assert.Equal(reply, record.RawOutput);
+    }
+
+    [Theory]
+    [InlineData("可賠付", "不賠付", "不賠付", "建議部分賠付")]
+    [InlineData("可賠付", "可賠付", "可賠付", "建議賠付")]
+    [InlineData("不賠付", "不賠付", "不賠付", "建議不予賠付")]
+    [InlineData("可賠付", "不賠付", "待確認", AdviceService.PartlyPending)]
+    [InlineData("待確認", "待確認", "待確認", AdviceService.Insufficient)]
+    public async Task Claim_OverallConclusionFollowsItems_NotTheModel(string a, string b, string c, string expected)
+    {
+        var rig = await CreateAsync($$"""{"conclusion":"建議賠付","items":[{"item":3,"verdict":"{{c}}","sources":[1]},{"item":1,"verdict":"{{a}}","sources":[1]},{"item":2,"verdict":"{{b}}","sources":[2]}]}""");
+
+        var record = await rig.Advice.GenerateAsync("CLM-2026-0004", "", new Actor("王承辦"));
+
+        Assert.Equal(expected, record.Conclusion);
+        Assert.Equal([("倉庫內貨物", a), ("配電箱", b), ("營業損失", c)], Result(record).Items!.Select(i => (i.Name, i.Verdict)));
+        Assert.Contains("2. 配電箱（申請金額：新臺幣 60,000 元）", record.Prompt);
+    }
+
+    [Fact]
+    public async Task Claim_ItemTheModelSkipped_IsAddedAsPending()
+    {
+        var rig = await CreateAsync();   // 只判斷第一項
+
+        var record = await rig.Advice.GenerateAsync("CLM-2026-0004", "", new Actor("王承辦"));
+
+        Assert.Equal(AdviceService.PartlyPending, record.Conclusion);
+        Assert.Equal(["可賠付", "待確認", "待確認"], Result(record).Items!.Select(i => i.Verdict));
+        Assert.Contains("沒有判斷", Result(record).Items![2].Note);
+        Assert.Equal(["修車發票"], Result(record).Items![0].Documents);
+        Assert.Contains("倉庫內貨物：可賠付；配電箱：待確認", AdviceCsv.Write([record]));
+    }
+
+    [Fact]
+    public async Task Claim_WithoutItems_IsJudgedAsAWhole_AndSaysSo()
+    {
+        var rig = await CreateAsync(cases: new Modified(c => c with { ClaimItems = null }));
+
+        var result = Result(await rig.Advice.GenerateAsync("CLM-2026-0004", "", new Actor("王承辦")));
+
+        Assert.Equal(("整件申請", "建議賠付"), (result.Items!.Single().Name, result.Conclusion));
+        Assert.Contains(AdviceService.NoClaimItems, result.Confirm);
+    }
+
+    [Fact]
+    public async Task Claim_MasksPersonalDataInItems_ButShowsTheOriginalNameToStaff()
+    {
+        var rig = await CreateAsync(cases: new Modified(c => c with { ClaimItems = [new("虛構貿易有限公司的貨物")] }));
+
+        var record = await rig.Advice.GenerateAsync("CLM-2026-0004", "", new Actor("王承辦"));
+
+        Assert.DoesNotContain("虛構貿易有限公司", string.Join('\n', rig.Model.Seen.SelectMany(m => m).Select(m => m.Text).Concat(rig.Queries.Seen)));
+        Assert.Equal("虛構貿易有限公司的貨物", Result(record).Items!.Single().Name);
+    }
+
+    [Theory]
+    [InlineData("""{"conclusion":"建議承保","reasons":[{"text":"沒有依據","sources":[99]}]}""", AdviceService.Insufficient)]
+    [InlineData("""{"conclusion":"隨便","reasons":[{"text":"x","sources":[1]}]}""", AdviceService.Insufficient)]
+    [InlineData("""{"conclusion":"建議送總公司核定","reasons":[{"text":"x","sources":[1]}]}""", "建議送總公司核定")]
+    public async Task Underwriting_ConclusionNeedsBasis(string reply, string expected)
+    {
+        var rig = await CreateAsync(reply);
+
+        var record = await rig.Advice.GenerateAsync("UW-2026-0001", "", new Actor("王承辦"));
+
+        Assert.Equal(expected, record.Conclusion);
+        Assert.Null(Result(record).Items);
+        Assert.DoesNotContain("申請項目", record.Prompt);
     }
 
     [Fact]
@@ -246,7 +322,7 @@ public class AdviceServiceTests(PostgresFixture pg)
     {
         var rig = await CreateAsync("好的：\n```json\n" + Good + "\n```");
 
-        Assert.Equal("建議部分賠付", (await rig.Advice.GenerateAsync("CLM-2026-0001", "", new Actor("王承辦"))).Conclusion);
+        Assert.Equal("建議賠付", (await rig.Advice.GenerateAsync("CLM-2026-0001", "", new Actor("王承辦"))).Conclusion);
     }
 
     [Theory]
