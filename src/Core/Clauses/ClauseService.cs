@@ -1,3 +1,4 @@
+using LlmRag.Core.Cases;
 using LlmRag.Core.Cases.Simulated;
 using LlmRag.Core.Data;
 using LlmRag.Core.Rag;
@@ -13,6 +14,14 @@ public record ClauseComparison(string Clause, DateOnly Older, DateOnly Newer, Cl
 public class ClauseService(IDbContextFactory<AppDbContext> dbFactory, DocumentService documents)
 {
     private const int MaxNameLength = 80;
+
+    /// <summary>
+    /// 從同一險種的版本中，選出案件適用的：每份條款取生效日不晚於基準日的最新一版。理賠只看保單條款，核保也看核保準則。
+    /// 產生建議與檢查建議是否過時都用這裡，兩邊才不會不一致。
+    /// </summary>
+    internal static IEnumerable<Document> Applicable(IEnumerable<Document> versions, CaseKind kind, DateOnly baseDate) => versions
+        .Where(d => d.EffectiveFrom <= baseDate && (kind == CaseKind.Underwriting || d.Clause!.Kind == ClauseKind.PolicyTerms))
+        .GroupBy(d => d.ClauseId).Select(g => g.MaxBy(d => d.EffectiveFrom)!);
 
     /// <summary>
     /// 新增一個版本並存成待處理，之後由 DocumentService.ProcessAsync 處理。

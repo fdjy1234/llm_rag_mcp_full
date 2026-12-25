@@ -1,6 +1,7 @@
 @page "/stats"
 @attribute [Authorize(Roles = RoleSets.Audit)]
 @inject AdviceStatsService Service
+@inject OutdatedAdviceService OutdatedService
 @inject IDialogService Dialogs
 
 <PageTitle>成效統計</PageTitle>
@@ -38,6 +39,31 @@
                     }
                     else if (_stats.PendingCount > _stats.Pending.Count) { <p class="muted">只列出等最久的 @_stats.Pending.Count 件。</p> }
                 </section>
+
+                @if (_outdated.Count > 0)
+                {
+                    <section class="stat-group">
+                        <h2>條款改版，需要重新產生的案件：@_outdated.Count 件</h2>
+                        <p class="muted">建議用的已不是應適用的條款版本，通常是新版在生效日之後才上傳。承辦人員重新產生後就會消失。不受下方日期影響。</p>
+                        <ul class="case-list">
+                            @foreach (var o in _outdated.Take(_showAllOutdated ? AdviceStatsService.ListLimit : ShortList))
+                            {
+                                <li @key="o.AdviceId">
+                                    <button type="button" class="case-item" @onclick="() => OpenAsync(o.AdviceId, o.CaseNo)">
+                                        <span class="muted">@o.CaseNo · @o.Line · 基準日 @o.BaseDate.ToString("yyyy-MM-dd")</span>
+                                        <span class="case-title">@o.Reason</span>
+                                        <span class="muted">@o.Conclusion · @(o.Decision is { } d ? $"人員已決定：{d.Label()}" : "人員尚未決定")</span>
+                                    </button>
+                                </li>
+                            }
+                        </ul>
+                        @if (!_showAllOutdated && _outdated.Count > ShortList)
+                        {
+                            <MudButton Size="Size.Small" OnClick="() => _showAllOutdated = true">再顯示 @(Math.Min(_outdated.Count, AdviceStatsService.ListLimit) - ShortList) 件</MudButton>
+                        }
+                        else if (_outdated.Count > AdviceStatsService.ListLimit) { <p class="muted">只列出最早的 @AdviceStatsService.ListLimit 件。</p> }
+                    </section>
+                }
 
                 <div class="audit-filter">
                     <MudDatePicker @bind-Date="_from" @bind-Date:after="LoadAsync" Label="開始日期" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
@@ -81,7 +107,8 @@
 @code {
     private const int ShortList = 5;
 
-    private bool _showAllPending;
+    private bool _showAllPending, _showAllOutdated;
+    private IReadOnlyList<OutdatedAdvice> _outdated = [];
     private AdviceStats? _stats;
     private string? _error;
     private DateTime? _from = TaiwanTime.Now.Date.AddDays(-89), _to;
@@ -94,9 +121,14 @@
         var load = ++_load;
         AdviceStats? stats = null;
         string? error = null;
-        try { stats = await Service.GetAsync(ToDate(_from), ToDate(_to)); }
+        var outdated = _outdated;
+        try
+        {
+            stats = await Service.GetAsync(ToDate(_from), ToDate(_to));
+            outdated = await OutdatedService.ListAsync();
+        }
         catch (Exception ex) { error = ex.Message; }
-        if (load == _load) (_stats, _error) = (stats, error);   // 連續改日期時，較慢的舊結果不能蓋掉新的
+        if (load == _load) (_stats, _outdated, _error) = (stats, outdated, error);   // 連續改日期時，較慢的舊結果不能蓋掉新的
     }
 
     private static DateOnly? ToDate(DateTime? value) => value is { } v ? DateOnly.FromDateTime(v) : null;

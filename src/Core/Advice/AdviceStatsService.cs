@@ -46,9 +46,7 @@ public class AdviceStatsService(IDbContextFactory<AppDbContext> dbFactory)
             .ToList();
 
         // 重新產生過的案件只看最新一筆成功的建議
-        var pending = db.AdviceRecords.AsNoTracking().Where(a => a.Status == AdviceStatus.Completed && !a.Decisions.Any()
-            && !db.AdviceRecords.Any(n => n.CaseNo == a.CaseNo && n.Status == AdviceStatus.Completed
-                && (n.CreatedAt > a.CreatedAt || (n.CreatedAt == a.CreatedAt && n.Id > a.Id))));
+        var pending = db.AdviceRecords.AsNoTracking().LatestPerCase().Where(a => !a.Decisions.Any());
 
         return new AdviceStats(Count(rows), Group(rows, r => r.Line),
             Group(rows.Where(r => r.Status == AdviceStatus.Completed), r => r.Conclusion), Group(rows, r => r.Model),

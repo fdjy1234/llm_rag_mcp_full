@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Unicode;
 using LlmRag.Core.Cases;
+using LlmRag.Core.Clauses;
 using LlmRag.Core.Data;
 using LlmRag.Core.Rag;
 using Microsoft.EntityFrameworkCore;
@@ -92,15 +93,14 @@ public class AdviceService(IDbContextFactory<AppDbContext> dbFactory, ICaseSourc
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var candidates = await db.Documents.AsNoTracking()
-            .Where(d => d.Clause!.Line == file.Line && d.EffectiveFrom <= file.BaseDate)
-            .Where(d => file.Kind == CaseKind.Underwriting || d.Clause!.Kind == ClauseKind.PolicyTerms)
+            .Where(d => d.Clause!.Line == file.Line)
             .Select(d => new Document
             {
                 Id = d.Id, FileName = d.FileName, ContentHash = d.ContentHash, Status = d.Status,
                 ClauseId = d.ClauseId, Clause = d.Clause, EffectiveFrom = d.EffectiveFrom,
             })
             .ToListAsync(ct);
-        var versions = candidates.GroupBy(d => d.ClauseId).Select(g => g.MaxBy(d => d.EffectiveFrom)!).OrderBy(d => d.FileName).ToList();
+        var versions = ClauseService.Applicable(candidates, file.Kind, file.BaseDate).OrderBy(d => d.FileName).ToList();
 
         var required = file.Kind == CaseKind.Claim ? ClauseKind.PolicyTerms : ClauseKind.UnderwritingGuide;
         if (!versions.Any(v => v.Clause!.Kind == required))
