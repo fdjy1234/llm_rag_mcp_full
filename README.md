@@ -218,7 +218,7 @@ setx OLLAMA_HOST 0.0.0.0
 
 ## 資料庫結構
 
-啟動時會自動把資料庫升級到最新結構並保留資料，包含早期沒有 migration 紀錄的版本。更新前建議先備份。修改資料模型後新增 migration：
+啟動時會自動把資料庫升級到最新結構並保留資料，包含早期沒有 migration 紀錄的版本。更新前建議先[備份](#備份與還原)。修改資料模型後新增 migration：
 
 ```powershell
 dotnet ef migrations add 名稱 --project src/Core --startup-project src/Web -o Data/Migrations
@@ -241,16 +241,40 @@ dotnet test                                            # 需要 Docker（用 Tes
 
 ## 備份與還原
 
-資料都在 compose 的 `pgdata` volume。`docker compose down` 不會刪除它（**不要加 `-v`**）。
-
-在容器內產生／讀取備份檔，再用 `docker compose cp` 搬進搬出（這樣在 PowerShell、cmd、bash 都能用，也沒有重新導向的編碼問題）：
+`docker compose up` 會一併啟動 `backup` 服務，每天 02:00 備份到 `./backups`，保留 30 天。關機錯過的，開機後會補做。每份備份都會先還原到暫時的資料庫，核對查核紀錄的筆數與「不可修改或刪除」的保護，通過才保留。
 
 ```powershell
-# 備份
-docker compose exec -T db pg_dump -U postgres -Fc llmrag -f /tmp/backup.dump
-docker compose cp db:/tmp/backup.dump ./backup.dump
-
-# 還原（會覆蓋現有資料）
-docker compose cp ./backup.dump db:/tmp/backup.dump
-docker compose exec -T db pg_restore -U postgres -d llmrag --clean --if-exists /tmp/backup.dump
+docker compose exec backup bash /backup.sh now             # 立刻備份
+docker compose exec backup bash /backup.sh list            # 列出備份
+docker compose exec backup bash /backup.sh verify 檔名      # 試還原並核對，不影響現有資料
+docker compose logs backup                                 # 查看結果；備份沒完成時，docker compose ps 會顯示 unhealthy
 ```
+
+### 還原
+
+```powershell
+docker compose stop web
+docker compose exec backup bash /backup.sh restore 檔名
+docker compose up -d web
+```
+
+先完整還原並核對，全部通過才切換；中途失敗時現有資料不變。原本的資料庫會改名保留（`llmrag_before_日期_時間`），所以磁碟要有足夠空間。**備份之後新增的紀錄不會出現在還原後的資料庫**，需要時可從保留的資料庫查。確認不需要後再刪除：
+
+```powershell
+docker compose exec backup dropdb llmrag_before_日期_時間
+```
+
+換一台機器時，把備份檔（`.dump` 與 `.dump.info`）放進 `backups`，先執行 `docker compose up -d db backup`，再照上面的步驟還原。`.env` 不在備份裡，要另外保存。
+
+### 設定（寫在 `.env`）
+
+| 變數 | 預設 | 說明 |
+|---|---|---|
+| `BACKUP_DIR` | `./backups` | 備份位置。**正式使用請改到另一顆磁碟或網路磁碟**，否則磁碟損壞時備份也會一起遺失 |
+| `BACKUP_TIME` | `02:00` | 每天備份的時間 |
+| `BACKUP_KEEP_DAYS` | `30` | 保留天數。只有新的備份成功後才會刪除過期的 |
+| `BACKUP_TZ` | `Asia/Taipei` | 時區 |
+
+> 備份檔**沒有加密**，內含案件個資與帳號的密碼雜湊。請限制資料夾的存取權限，並放在有加密的磁碟。備份失敗不會主動通知，請定期查看狀態。資料庫不要加 `docker compose down -v`，那會刪除全部資料。
+
+不經 Docker Compose 執行時沒有自動備份，可以自行用 `pg_dump -Fc`。

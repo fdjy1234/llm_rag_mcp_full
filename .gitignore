@@ -484,3 +484,8 @@ $RECYCLE.BIN/
 .superpowers/
 
 eval/results/
+
+# 資料庫備份（含個資）
+backups/
+*.dump
+*.dump.info
