@@ -54,6 +54,35 @@ public class AccountTests(PostgresFixture pg)
         Assert.Contains("/login", response.Headers.Location!.ToString());
     }
 
+    /// <summary>核保理賠系統用這種連結開啟案件（見 docs/case-api.md）。編號可能有斜線、空白或中文。</summary>
+    [Theory]
+    [InlineData("CLM-2026-0001", "路口碰撞")]
+    [InlineData("A/1 甲?b", "找不到案件 A/1 甲?b")]
+    public async Task CaseLink_AfterSignIn_OpensTheSameCase(string caseNo, string expected)
+    {
+        using var app = await StartAsync();
+        await app.AddUserAsync(UserRoles.Handler, "wang");
+        var client = app.CreateClient();
+        var link = $"/cases/{Uri.EscapeDataString(caseNo)}";
+
+        var login = (await client.GetAsync(link)).RequestMessage!.RequestUri!;
+        Assert.Equal("/login", login.AbsolutePath);
+        var opened = await TestAppFactory.PostFormAsync(client, login.PathAndQuery, "login", new() { ["Login"] = "wang", ["Password"] = Password });
+
+        Assert.Equal((HttpStatusCode.OK, "/cases/" + caseNo), (opened.StatusCode, Uri.UnescapeDataString(opened.RequestMessage!.RequestUri!.PathAndQuery)));
+        Assert.Contains(expected, WebUtility.HtmlDecode(await opened.Content.ReadAsStringAsync()));
+    }
+
+    [Fact]
+    public async Task CaseLink_WithoutACaseRole_IsForbidden()
+    {
+        using var app = await StartAsync();
+
+        var html = WebUtility.HtmlDecode(await (await app.SignedInClientAsync(UserRoles.ClauseManager)).GetStringAsync("/cases/CLM-2026-0001"));
+
+        Assert.DoesNotContain("路口碰撞", html);
+    }
+
     [Fact]
     public async Task LiveConnection_RequiresLogin()
     {
