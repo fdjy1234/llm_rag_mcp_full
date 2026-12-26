@@ -13,7 +13,7 @@ public class SystemStatusServiceTests
             Task.FromResult(respond(request));
     }
 
-    private static IConfiguration Config(string url = "http://ollama.test") =>
+    private static IConfiguration Config(string url = "http://ollama") =>
         new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Ollama:Url"] = url, ["Ollama:ChatModel"] = "qwen3:30b-a3b", ["Ollama:EmbeddingModel"] = "bge-m3",

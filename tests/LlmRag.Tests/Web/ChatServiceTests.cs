@@ -16,13 +16,13 @@ public class ChatServiceTests(PostgresFixture pg)
     private sealed record Rig(ChatService Chat, ConversationStore Store, DocumentService Docs, ScriptedChatClient Model, Guid ConversationId);
 
     private async Task<Rig> CreateAsync(
-        Func<IList<ChatMessage>, ChatOptions?, int, IEnumerable<ChatResponseUpdate>> script)
+        Func<IList<ChatMessage>, ChatOptions?, int, IEnumerable<ChatResponseUpdate>> script, ModelTrust trust = ModelTrust.Internal)
     {
         var (factory, _) = await TestDb.CreateAsync(pg);
         var embedder = new FakeEmbedder();
         var model = new ScriptedChatClient(script);
         var store = new ConversationStore(factory);
-        var chat = new ChatService(new ModelGateway(model), store, new SearchService(factory, embedder));
+        var chat = new ChatService(new ModelGateway(model, trust), store, new SearchService(factory, embedder));
         return new Rig(chat, store, new DocumentService(factory, embedder), model, await store.CreateAsync(Owner));
     }
 
@@ -124,6 +124,30 @@ public class ChatServiceTests(PostgresFixture pg)
         Assert.Single(events.OfType<SourcesEvent>().Single().Sources);
     }
 
+    [Theory]
+    [InlineData(ModelTrust.Internal)]
+    [InlineData(ModelTrust.External)]
+    public async Task Ask_MasksQuestionHistoryAndDocuments_OnlyForExternalModels(ModelTrust trust)
+    {
+        var rig = await CreateAsync((messages, _, _) => ScriptedChatClient.HasToolResult(messages)
+            ? [ScriptedChatClient.Text("請打 02-2345-6789")]
+            : [ScriptedChatClient.Call("search_knowledge", new() { ["query"] = "咖啡" })], trust);
+        await rig.Docs.ImportAsync("coffee.md", Encoding.UTF8.GetBytes("咖啡訂購人 B123456780"));
+
+        await CollectAsync(rig.Chat.AskAsync(rig.ConversationId, "A123456789 買了什麼咖啡？"));
+        await CollectAsync(rig.Chat.AskAsync(rig.ConversationId, "還有呢？"));
+
+        var sent = JsonSerializer.Serialize(rig.Model.Seen.SelectMany(m => m).SelectMany(m => m.Contents)
+            .Select(c => c switch { TextContent x => x.Text, FunctionResultContent r => r.Result?.ToString(), _ => null }), ChatJson.Options);
+        Assert.All(["A123456789", "B123456780", "02-2345-6789"], p => Assert.Equal(trust == ModelTrust.Internal, sent.Contains(p)));
+
+        // 本人看到的對話與來源不變
+        var stored = await rig.Store.LoadAsync(rig.ConversationId);
+        Assert.Contains("A123456789", stored[0].Content);
+        Assert.Contains("02-2345-6789", stored[1].Content);
+        Assert.Contains("B123456780", stored[1].SourcesJson);
+    }
+
     [Fact]
     public async Task Ask_EmptyLibrary_StillAnswers()
     {
@@ -149,7 +173,7 @@ public class ChatServiceTests(PostgresFixture pg)
             ? [ScriptedChatClient.Text("抱歉，查不到")]
             : [ScriptedChatClient.Call("search_knowledge", new() { ["query"] = "咖啡" })]);
         var store = new ConversationStore(factory);
-        var chat = new ChatService(new ModelGateway(model), store, new SearchService(factory, embedder));
+        var chat = new ChatService(new ModelGateway(model, ModelTrust.Internal), store, new SearchService(factory, embedder));
         var id = await store.CreateAsync(Owner);
         embedder.FailNext = true;
 

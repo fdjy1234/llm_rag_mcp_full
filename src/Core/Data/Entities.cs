@@ -97,7 +97,7 @@ public enum AdviceStatus { Completed, Failed }
 
 /// <summary>
 /// 一次建議的完整紀錄。只能新增：資料庫觸發器會拒絕修改與刪除。
-/// 因為無法移除，CaseJson、Notes 與 ResultJson 存的是遮蔽個資的版本，原文在 Original；AdviceService 讀出來時會換回原文。
+/// 因為無法移除，案件、補充說明、送出內容、模型輸出與結果存的都是遮蔽個資的版本，原文在 Original；AdviceService 讀出來時會換回原文。
 /// </summary>
 public class AdviceRecord
 {
@@ -122,7 +122,7 @@ public class AdviceRecord
     public string ModelProvider { get; set; } = "";
     public string ModelName { get; set; } = "";
     public string PromptVersion { get; set; } = "";
-    /// <summary>實際送給模型的完整內容。</summary>
+    /// <summary>送給模型的完整內容。</summary>
     public string Prompt { get; set; } = "";
     public string RawOutput { get; set; } = "";
     public AdviceStatus Status { get; set; }
@@ -132,6 +132,8 @@ public class AdviceRecord
     public int DurationMs { get; set; }
     /// <summary>個資原文是否分開存放。之前的紀錄直接存原文，一律是 null，不回填。</summary>
     public bool? PersonalDataSeparated { get; set; }
+    /// <summary>是否把個資原文送給模型（只有內部模型會）。之前的紀錄是 null，當時一律沒有送。</summary>
+    public bool? PersonalDataSent { get; set; }
     public AdviceOriginal? Original { get; set; }
     /// <summary>原文已依保存期限刪除，只剩遮蔽版。讀取時要一併載入 Original 才正確。</summary>
     public bool OriginalDeleted => PersonalDataSeparated == true && Original is null;
@@ -146,6 +148,9 @@ public class AdviceOriginal
     public string CaseJson { get; set; } = "";
     public string Notes { get; set; } = "";
     public string? ResultJson { get; set; }
+    /// <summary>實際送出的內容與模型原始輸出。null 代表和紀錄裡的相同。</summary>
+    public string? Prompt { get; set; }
+    public string? RawOutput { get; set; }
 }
 
 public enum AdviceDecisionKind { Accepted, Modified, Rejected }

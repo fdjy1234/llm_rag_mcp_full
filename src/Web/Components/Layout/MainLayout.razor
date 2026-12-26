@@ -32,8 +32,8 @@
                 {
                     <MudTooltip Text="@LlmTooltip">
                         <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@(_status.LlmError is null ? Color.Info : Color.Error)" OnClick="RefreshStatusAsync"
-                                 Icon="@(_status.LlmError is null ? Icons.Material.Outlined.CloudUpload : Icons.Material.Filled.ErrorOutline)">
-                            外部模型<span class="chip-extra"> · @Llm.Model</span>
+                                 Icon="@(_status.LlmError is null ? Llm.IsInternal() ? Icons.Material.Outlined.Dns : Icons.Material.Outlined.CloudUpload : Icons.Material.Filled.ErrorOutline)">
+                            @(Llm.IsInternal() ? "內部模型" : "外部模型")<span class="chip-extra"> · @Llm.Model</span>
                         </MudChip>
                     </MudTooltip>
                 }
@@ -142,11 +142,11 @@
         null => "",
         { OllamaUp: false } s => $"連不到 Ollama：{s.OllamaError}（點擊重新檢查）",
         { MissingModels.Count: > 0 } s => "缺少模型，請執行：" + string.Join("；", s.MissingModels.Select(m => $"ollama pull {m}")),
-        _ => "Ollama 正常（點擊重新檢查）",
+        _ => Llm.IsOllama ? "內部模型：案件與對話會連同個資送到 Ollama（點擊重新檢查）" : "Ollama 正常（點擊重新檢查）",
     };
 
     private string LlmTooltip => _status?.LlmError is { } error ? $"聊天模型暫時不可用：{error}（點擊重新檢查）"
-        : $"對話、查到的文件段落與案件內容會送到 {Llm.Url.Host}（點擊重新檢查）";
+        : $"對話、查到的文件段落與案件內容會{(Llm.IsInternal() ? "連同個資" : "先遮蔽認得出的個資，再")}送到 {Llm.Url.Host}（點擊重新檢查）";
 
     public void Dispose()
     {

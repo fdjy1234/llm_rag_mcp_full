@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using LlmRag.Core.Models;
 using LlmRag.Tests.Support;
 using LlmRag.Web.Infrastructure;
 using Microsoft.AspNetCore.Builder;
@@ -26,8 +27,47 @@ public class ModelClientsTests
     {
         var settings = LlmSettings.From(Config(("Llm:Provider", ""), ("Llm:Url", ""), ("Llm:Model", "")));
 
-        Assert.True(settings is { IsOllama: true, Model: "qwen3:30b-a3b", IsPlaintext: false });
+        Assert.True(settings is { IsOllama: true, Model: "qwen3:30b-a3b", IsPlaintext: false, Trust: ModelTrust.Internal });
     }
+
+    [Theory]
+    [InlineData("openai", "https://llm.test/v1", ModelTrust.External)]
+    [InlineData("openai", "http://10.0.0.5:8000/v1", ModelTrust.External)]   // 內網閘道可能再轉送出去，以設定為準
+    [InlineData("vllm", "http://10.0.0.5:8000/v1", ModelTrust.Internal)]
+    [InlineData("VLLM", "http://172.31.0.5/v1", ModelTrust.Internal)]
+    [InlineData("vllm", "http://192.168.1.5/v1", ModelTrust.Internal)]
+    [InlineData("vllm", "http://[fd00::5]/v1", ModelTrust.Internal)]
+    [InlineData("vllm", "http://localhost:8000/v1", ModelTrust.Internal)]
+    [InlineData("vllm", "http://gpu-server:8000/v1", ModelTrust.Internal)]
+    [InlineData("vllm", "http://host.docker.internal:8000/v1", ModelTrust.Internal)]
+    [InlineData("vllm", "https://llm.corp.test/v1", ModelTrust.Internal, "other.test; LLM.corp.test")]
+    [InlineData("vllm", "https://llm.corp.test/v1", null)]
+    [InlineData("vllm", "https://api.llm.corp.test/v1", null, "llm.corp.test")]   // 只比對完整的主機名稱
+    [InlineData("vllm", "http://172.32.0.5/v1", null)]
+    [InlineData("vllm", "http://8.8.8.8/v1", null)]
+    [InlineData("vllm", "http://134744072/v1", null)]   // 8.8.8.8 的另一種寫法
+    [InlineData("vllm", "http://[::ffff:8.8.8.8]/v1", null)]
+    [InlineData("vllm", "http://10.0.0.5.evil.test/v1", null)]
+    [InlineData("vllm", "http://localhost@evil.test/v1", null)]
+    public void Trust_NeedsTheProviderAndAnInternalAddress(string provider, string url, ModelTrust? expected, string? internalHosts = null)
+    {
+        var config = Config(("Llm:Provider", provider), ("Llm:Url", url), ("Llm:Model", "m"), ("Llm:InternalHosts", internalHosts));
+
+        if (expected is null) Assert.Contains("看不出在公司內", Assert.Throws<InvalidOperationException>(() => LlmSettings.From(config)).Message);
+        else Assert.Equal(expected, LlmSettings.From(config).Trust);
+    }
+
+    [Theory]
+    [InlineData("Ollama:ChatModel", "gpt-oss:120b-cloud")]
+    [InlineData("Ollama:ChatModel", "glm-4.6:cloud")]
+    [InlineData("Ollama:EmbeddingModel", "some-embed:cloud")]
+    [InlineData("Ollama:Url", "https://ollama.example.test")]
+    public void Ollama_RunningOutsideTheCompany_IsRejected(string key, string value) =>
+        Assert.Throws<InvalidOperationException>(() => LlmSettings.From(Config((key, value))));
+
+    [Fact]
+    public void Ollama_IsCheckedEvenWithAnExternalChatModel() =>   // 文件原文會送到 Ollama 計算向量
+        Assert.Throws<InvalidOperationException>(() => LlmSettings.From(Config([.. External, ("Ollama:Url", "https://ollama.example.test")])));
 
     [Theory]
     [InlineData("openai", null, "m1", null)]

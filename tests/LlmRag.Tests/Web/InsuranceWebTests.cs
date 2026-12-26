@@ -22,7 +22,7 @@ public class InsuranceWebTests(PostgresFixture pg)
         {
             services.RemoveAll<ModelGateway>();
             services.AddSingleton(new ModelGateway(new ScriptedChatClient((_, _, _) =>
-                [ScriptedChatClient.Text("""{"summary":"屬承保範圍","items":[{"item":1,"verdict":"可賠付","reason":"碰撞屬承保範圍","sources":[1],"documents":["修車發票"]}],"reasons":[{"text":"碰撞","sources":[1]}],"missing":[],"confirm":[]}""")])));
+                [ScriptedChatClient.Text("""{"summary":"屬承保範圍","items":[{"item":1,"verdict":"可賠付","reason":"碰撞屬承保範圍","sources":[1],"documents":["修車發票"]}],"reasons":[{"text":"碰撞","sources":[1]}],"missing":[],"confirm":[]}""")]), ModelTrust.External));
         });
         using var scope = app.Services.CreateScope();
         foreach (var id in await scope.ServiceProvider.GetRequiredService<ClauseService>().QueueSamplesAsync(new Actor("條管")))

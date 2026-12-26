@@ -1,5 +1,6 @@
 @implements IAsyncDisposable
 @inject ChatService ChatSvc
+@inject ModelGateway Models
 @inject ConversationStore Store
 @inject CurrentUser Me
 @inject IJSRuntime JS
@@ -83,7 +84,9 @@ else if (Status is { MissingModels.Count: > 0 })
     }
 </div>
 
-<p class="muted chat-notice">這裡的內容不會遮蔽個資，請不要輸入客戶的姓名、電話等個人資料。</p>
+<p class="muted chat-notice">@(Models.Rule(DataKind.Chat) == PersonalDataRule.Unchanged
+    ? "模型在公司內部執行，內容會原樣送出。這裡不會留下查核紀錄，處理個案請用「案件建議」。"
+    : "使用外部模型：身分證字號、電話等固定格式的個資會先遮蔽，但姓名、生日與銀行帳號認不出來，請不要輸入。")</p>
 <div class="composer">
     <textarea @ref="_input" class="composer-input" rows="1" aria-label="訊息內容"
               placeholder="輸入問題（Enter 送出）" title="Enter 送出，Shift+Enter 換行"></textarea>

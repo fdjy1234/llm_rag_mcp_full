@@ -4,7 +4,7 @@
     <div><dt>@Case.BaseDateLabel（決定適用條款）</dt><dd>@Case.BaseDate.ToString("yyyy-MM-dd")</dd></div>
     @foreach (var f in Case.Fields)
     {
-        <div><dt>@f.Label@if (f.Personal) { <span class="personal">個資，不送給模型</span> }</dt><dd>@f.Value</dd></div>
+        <div><dt>@f.Label@if (f.Personal) { <span class="personal">個資，@(PersonalDataSent ? "會送給內部模型" : "不送給模型")</span> }</dt><dd>@f.Value</dd></div>
     }
 </dl>
 @if (Case.ClaimItems is { } claimItems)
@@ -32,4 +32,5 @@ else
 
 @code {
     [Parameter, EditorRequired] public CaseFile Case { get; set; } = default!;
+    [Parameter, EditorRequired] public bool PersonalDataSent { get; set; }
 }

@@ -28,7 +28,7 @@ dotnet run --project eval/LlmRag.Eval -- --ids q06,q12
 # 目前的模型
 dotnet run --project eval/LlmRag.Eval -- --advice --out eval/results/old
 
-# 新模型：設定和正式環境相同（見主 README「更換聊天模型」）
+# 新模型：設定和正式環境相同（見主 README「更換聊天模型」）；公司內部的 vLLM 用 "vllm"
 $env:Llm__Provider="openai"; $env:Llm__Url="https://…/v1"; $env:Llm__Model="…"; $env:Llm__ApiKey="…"
 dotnet run --project eval/LlmRag.Eval -- --advice --out eval/results/new
 

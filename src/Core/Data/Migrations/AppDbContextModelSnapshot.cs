@@ -85,6 +85,12 @@ namespace LlmRag.Core.Data.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("Prompt")
+                        .HasColumnType("text");
+
+                    b.Property<string>("RawOutput")
+                        .HasColumnType("text");
+
                     b.Property<string>("ResultJson")
                         .HasColumnType("text");
 
@@ -157,6 +163,9 @@ namespace LlmRag.Core.Data.Migrations
                     b.Property<string>("Notes")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<bool?>("PersonalDataSent")
+                        .HasColumnType("boolean");
 
                     b.Property<bool?>("PersonalDataSeparated")
                         .HasColumnType("boolean");

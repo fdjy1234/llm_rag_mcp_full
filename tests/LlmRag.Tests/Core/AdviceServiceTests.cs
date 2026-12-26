@@ -32,7 +32,7 @@ public class AdviceServiceTests(PostgresFixture pg)
                 await docs.ProcessAsync((await clauses.QueueVersionAsync(c.Line, c.Name, c.Kind, c.EffectiveFrom, c.File, c.ReadBytes(), new Actor("條管"))).DocumentId);
         var model = new ScriptedChatClient((_, _, _) => reply is null ? throw new HttpRequestException("model down") : [ScriptedChatClient.Text(reply)]);
         var queries = new FakeEmbedder();
-        return new Rig(new AdviceService(factory, cases ?? new SimulatedCaseSource(), new SearchService(factory, queries), new ModelGateway(model)), docs, clauses, model, factory, queries);
+        return new Rig(new AdviceService(factory, cases ?? new SimulatedCaseSource(), new SearchService(factory, queries), new ModelGateway(model, ModelTrust.External)), docs, clauses, model, factory, queries);
     }
 
     private static AdviceResult Result(AdviceRecord r) => JsonSerializer.Deserialize<AdviceResult>(r.ResultJson!, JsonSerializerOptions.Web)!;
@@ -195,7 +195,7 @@ public class AdviceServiceTests(PostgresFixture pg)
         Assert.DoesNotContain("2345-6789", sent);
         Assert.Contains("A123456789", record.Notes);
         var file = JsonSerializer.Deserialize<CaseFile>(record.CaseJson, AdviceService.Json)!;
-        Assert.Contains(AdviceService.Preview(file, record.Notes), record.Prompt);   // 預覽就是實際送出的內容
+        Assert.Contains(AdviceService.Preview(file, record.Notes, PersonalDataRule.Mask), record.Prompt);   // 預覽就是實際送出的內容
     }
 
     [Fact]
@@ -214,10 +214,10 @@ public class AdviceServiceTests(PostgresFixture pg)
     public async Task Generate_CancelledOrSearchDown_IsRecordedToo()
     {
         var rig = await CreateAsync();
-        var broken = new AdviceService(rig.Factory, new SimulatedCaseSource(), new SearchService(rig.Factory, new FakeEmbedder { FailNext = true }), new ModelGateway(rig.Model));
+        var broken = new AdviceService(rig.Factory, new SimulatedCaseSource(), new SearchService(rig.Factory, new FakeEmbedder { FailNext = true }), new ModelGateway(rig.Model, ModelTrust.External));
         using var cts = new CancellationTokenSource();
         var cancelling = new ScriptedChatClient((_, _, _) => { cts.Cancel(); return [ScriptedChatClient.Text("{")]; });
-        var cancelled = new AdviceService(rig.Factory, new SimulatedCaseSource(), new SearchService(rig.Factory, new FakeEmbedder()), new ModelGateway(cancelling));
+        var cancelled = new AdviceService(rig.Factory, new SimulatedCaseSource(), new SearchService(rig.Factory, new FakeEmbedder()), new ModelGateway(cancelling, ModelTrust.External));
 
         await broken.GenerateAsync("CLM-2026-0001", "", new Actor("王承辦"));
         await cancelled.GenerateAsync("CLM-2026-0001", "", new Actor("王承辦"), cts.Token);
