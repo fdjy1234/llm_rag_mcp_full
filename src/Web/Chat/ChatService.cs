@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
+using LlmRag.Core.Advice;
 using LlmRag.Core.Models;
 using LlmRag.Core.Rag;
 using Microsoft.Extensions.AI;
@@ -11,6 +12,7 @@ namespace LlmRag.Web.Chat;
 /// <summary>
 /// 一次提問的完整流程：存使用者訊息 → 組歷史 → 讓模型（可呼叫知識庫搜尋）串流回答 → 存助理訊息。
 /// 過程中的每個動作都變成 ChatEvent，讓介面即時顯示。
+/// 外部模型只會收到遮蔽個資後的問題、歷史與查到的段落；存檔與介面上的來源仍是原文。
 /// </summary>
 public class ChatService(ModelGateway models, ConversationStore store, SearchService search)
 {
@@ -41,10 +43,13 @@ public class ChatService(ModelGateway models, ConversationStore store, SearchSer
 
         await store.AddAsync(conversationId, "user", userText.Trim());
 
+        var (chat, rule) = models.Open(DataKind.Chat);
+        string Outgoing(string text) => rule == PersonalDataRule.Unchanged ? text : PersonalData.Mask(text);
+
         var history = await store.LoadAsync(conversationId);
         var messages = new List<ChatMessage> { new(ChatRole.System, SystemPrompt) };
         messages.AddRange(history.TakeLast(MaxHistoryMessages)
-            .Select(m => new ChatMessage(m.Role == "user" ? ChatRole.User : ChatRole.Assistant, m.Content)));
+            .Select(m => new ChatMessage(m.Role == "user" ? ChatRole.User : ChatRole.Assistant, Outgoing(m.Content))));
 
         var sources = new List<SearchResult>();
         var knowledge = KnowledgeTool.Create(search, hits =>
@@ -61,7 +66,7 @@ public class ChatService(ModelGateway models, ConversationStore store, SearchSer
         var answer = new StringBuilder();
         Exception? failure = null;
 
-        var client = models.Open(DataKind.Chat).Client.AsBuilder()
+        var client = chat.AsBuilder()
             .UseFunctionInvocation(configure: f =>
             {
                 f.MaximumIterationsPerRequest = MaxToolIterations;
@@ -82,8 +87,8 @@ public class ChatService(ModelGateway models, ConversationStore store, SearchSer
                     {
                         // 工具壞了不該讓整段對話壞掉：把錯誤當成工具結果交給模型，由它向使用者說明
                         text = $"錯誤：工具 {name} 執行失敗（{ex.Message}）";
-                        result = text;
                     }
+                    result = text = Outgoing(text);   // 查到的文件段落也會送給模型
 
                     var preview = text.Length > PreviewLength ? text[..PreviewLength] + "…" : text;
                     lock (traces) traces.Add(new ToolTrace(name, arguments, preview));

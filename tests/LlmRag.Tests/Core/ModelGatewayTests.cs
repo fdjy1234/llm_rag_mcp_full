@@ -4,11 +4,17 @@ namespace LlmRag.Tests.Core;
 
 public class ModelGatewayTests
 {
-    [Fact]
-    public void Case_IsMaskedForEveryKindOfModel() =>
-        Assert.All(Enum.GetValues<ModelTrust>(), trust => Assert.Equal(PersonalDataRule.Mask, PersonalDataPolicy.For(DataKind.Case, trust)));
+    [Theory]
+    [InlineData(ModelTrust.Internal, PersonalDataRule.Unchanged)]
+    [InlineData(ModelTrust.External, PersonalDataRule.Mask)]
+    public void CasesAndChat_FollowTheSameRule(ModelTrust trust, PersonalDataRule expected) =>
+        Assert.All(Enum.GetValues<DataKind>(), data => Assert.Equal(expected, PersonalDataPolicy.For(data, trust)));
 
     [Fact]
-    public void UnknownCombination_IsMasked() =>
-        Assert.Equal(PersonalDataRule.Mask, PersonalDataPolicy.For((DataKind)99, (ModelTrust)99));
+    public void UnknownOrUnsetModel_IsMasked()
+    {
+        Assert.Equal(PersonalDataRule.Mask, PersonalDataPolicy.For(DataKind.Case, default));
+        Assert.Equal(PersonalDataRule.Mask, PersonalDataPolicy.For((DataKind)99, ModelTrust.Internal));
+        Assert.Equal(PersonalDataRule.Mask, PersonalDataPolicy.For(DataKind.Case, (ModelTrust)99));
+    }
 }

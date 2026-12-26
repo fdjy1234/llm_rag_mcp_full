@@ -23,6 +23,8 @@ public class PersonalDataSeparationTests(PostgresFixture pg)
     private static readonly Actor Handler = new("王承辦", "wang");
     private static readonly string[] Personal = ["林測試", "0900-000-001", "A123456789"];
 
+    private ScriptedChatClient _model = null!;
+
     /// <summary>每一個文字欄位都夾帶個資的案件。</summary>
     private sealed class Source : ICaseSource
     {
@@ -35,14 +37,14 @@ public class PersonalDataSeparationTests(PostgresFixture pg)
             new([new("林測試的車", "林測試 50 萬", "林測試 3,000")], ["保單條款"]), [new("林測試的車輛修復", "0900-000-001")]));
     }
 
-    private async Task<(AdviceService Advice, TestDbFactory Factory)> CreateAsync()
+    private async Task<(AdviceService Advice, TestDbFactory Factory)> CreateAsync(ModelTrust trust = ModelTrust.External, string reply = Reply)
     {
         var (factory, _) = await TestDb.CreateAsync(pg);
         var docs = new DocumentService(factory, new FakeEmbedder());
         var clause = SampleClause.All.First(c => c is { Line: "汽車車體損失保險", Name: "保單條款" } && c.EffectiveFrom <= new DateOnly(2026, 3, 1));
         await docs.ProcessAsync((await new ClauseService(factory, docs).QueueVersionAsync(clause.Line, clause.Name, clause.Kind, clause.EffectiveFrom, clause.File, clause.ReadBytes(), Handler)).DocumentId);
         return (new AdviceService(factory, new Source(), new SearchService(factory, new FakeEmbedder()),
-            new ModelGateway(new ScriptedChatClient((_, _, _) => [ScriptedChatClient.Text(Reply)]))), factory);
+            new ModelGateway(_model = new ScriptedChatClient((_, _, _) => reply[0] == '!' ? throw new HttpRequestException(reply) : [ScriptedChatClient.Text(reply)]), trust)), factory);
     }
 
     /// <summary>不能刪改的資料表裡，資料庫實際存的全部文字。</summary>
@@ -75,6 +77,51 @@ public class PersonalDataSeparationTests(PostgresFixture pg)
             Assert.Equal("林測試的車輛修復", JsonSerializer.Deserialize<AdviceResult>(r.ResultJson!, AdviceService.Json)!.Items!.Single().Name);
         }
         Assert.Equal("林測試補了 A123456789", (await advice.GetAsync(shown.Id))!.Decisions.Single().Reason);
+    }
+
+    [Fact]
+    public async Task InternalModel_ReceivesPersonalData_ButPermanentRecordsAndExportDoNot()
+    {
+        // 模型的輸出裡有個資，其中一處寫成 \u 編碼（林測試）
+        var (advice, factory) = await CreateAsync(ModelTrust.Internal,
+            """{"summary":"林測試碰撞","items":[{"item":1,"verdict":"可賠付","reason":"A123456789 駕駛","sources":[1],"documents":["\u6797\u6e2c\u8a66的駕照"]}],"reasons":[{"text":"林測試有通知","sources":[1]}],"missing":["0900-000-001"],"confirm":["林測試"]}""");
+
+        var shown = await advice.GenerateAsync("C1", "已致電林測試", Handler);
+        await advice.DecideAsync(shown.Id, AdviceDecisionKind.Accepted, "可", Handler);
+
+        Assert.Equal((AdviceStatus.Completed, true), (shown.Status, shown.PersonalDataSent));
+        Assert.All(Personal, p => Assert.Contains(p, _model.Seen.Single()[1].Text));
+        Assert.Contains("被保險人：林測試", shown.Prompt);
+        Assert.Equal(shown.Prompt, _model.Seen.Single()[0].Text + "\n\n" + _model.Seen.Single()[1].Text);
+
+        var stored = await PermanentTextAsync(factory);
+        Assert.All([.. Personal, "6797"], p => Assert.DoesNotContain(p, stored));
+        Assert.Contains("被保險人：〔被保險人〕", stored);
+
+        var read = (await advice.GetAsync(shown.Id))!;
+        Assert.Equal((shown.Prompt, shown.RawOutput, shown.ResultJson), (read.Prompt, read.RawOutput, read.ResultJson));
+        Assert.Contains("林測試碰撞", read.ResultJson);
+
+        var export = (await advice.ExportTrainingAsync(new(), Handler)).Jsonl;
+        Assert.All([.. Personal, "6797"], p => Assert.DoesNotContain(p, export));
+
+        await using (var db = factory.CreateDbContext()) await db.AdviceOriginals.ExecuteDeleteAsync();
+        var purged = (await advice.GetAsync(shown.Id))!;
+        Assert.True(purged.OriginalDeleted);
+        Assert.All(Personal, p => Assert.DoesNotContain(p, purged.Prompt + purged.RawOutput + purged.ResultJson));
+        Assert.Equal("可賠付", JsonSerializer.Deserialize<AdviceResult>(purged.ResultJson!, AdviceService.Json)!.Items!.Single().Verdict);
+    }
+
+    [Fact]
+    public async Task ServiceError_RepeatingTheRequest_IsMaskedInTheRecord()
+    {
+        var (advice, factory) = await CreateAsync(ModelTrust.Internal, "!林測試 A123456789");
+
+        Assert.Equal(AdviceStatus.Failed, (await advice.GenerateAsync("C1", "", Handler)).Status);
+
+        var stored = await PermanentTextAsync(factory);
+        Assert.Contains("〔被保險人〕 〔身分證字號〕", stored);
+        Assert.All(Personal, p => Assert.DoesNotContain(p, stored));
     }
 
     private static AdviceRecord Record(string caseNo, DateTime at, string prompt = "內容") => new()

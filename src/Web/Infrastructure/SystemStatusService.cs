@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace LlmRag.Web.Infrastructure;
 
-/// <summary>畫面上方狀態晶片用：Ollama 是否可連、必要模型是否已下載。LlmError 只在使用外部聊天模型時才可能有值。</summary>
+/// <summary>畫面上方狀態晶片用：Ollama 是否可連、必要模型是否已下載。LlmError 只在聊天模型不是 Ollama 時才可能有值。</summary>
 public record SystemStatus(bool OllamaUp, IReadOnlyList<string> MissingModels, string? OllamaError, string? LlmError = null);
 
 public class SystemStatusService(IConfiguration config, LlmSettings llm, HttpMessageHandler? handler = null)
@@ -40,7 +40,7 @@ public class SystemStatusService(IConfiguration config, LlmSettings llm, HttpMes
         }
     }
 
-    /// <summary>列出模型不會產生費用，用它確認外部服務連得到、金鑰有效。有些閘道沒有這個端點，回 404 之類的仍視為正常。</summary>
+    /// <summary>列出模型不會產生費用，用它確認服務連得到、金鑰有效。有些閘道沒有這個端點，回 404 之類的仍視為正常。</summary>
     private async Task<string?> CheckLlmAsync(CancellationToken ct)
     {
         if (llm.IsOllama) return null;

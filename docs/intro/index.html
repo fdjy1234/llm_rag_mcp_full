@@ -85,7 +85,7 @@ footer{background:var(--blue);color:#fff}footer small{color:#fff}footer p{max-wi
 </div>
 <div class="desk">
   <div><h3>承辦人員看到的案件</h3><p id="sum"></p><dl id="fields"></dl></div>
-  <div><h3>送給 AI 的內容</h3><p id="masked"></p><dl id="sent"></dl><h3 style="margin-top:14px">加上找到的條文</h3><div id="quotes"></div></div>
+  <div><h3>送給外部 AI 的內容</h3><p class="small">AI 在公司內時，會送出完整內容。</p><p id="masked"></p><dl id="sent"></dl><h3 style="margin-top:14px">加上找到的條文</h3><div id="quotes"></div></div>
   <div><h3>AI 的建議</h3><p class="concl" id="concl"></p><ul id="reasons"></ul><h3 style="margin-top:12px">請人員確認</h3><ul id="confirm"></ul></div>
   <div class="decide"><div>
     <label for="why"><b>你的決定</b>（原因必填，會留在紀錄裡）</label>
@@ -128,7 +128,7 @@ footer{background:var(--blue);color:#fff}footer small{color:#fff}footer p{max-wi
 <div><h3>不用錯版的條款</h3><p>新版條款還沒處理好時會拒絕產生建議，不會退回舊版。新版比較晚才上傳時，會列出需要重新產生的案件。舊版永遠保留。</p></div>
 <div><h3>不引用沒有投保的條款</h3><p>案件有帶入承保內容時，只使用這張保單列出的條款。沒有帶入時會提醒承辦人員確認。</p></div>
 <div><h3>不硬給答案</h3><p>結論沒有引用任何條文時，一律改成「資料不足，無法建議」。</p></div>
-<div><h3>不把認得出的個資送給 AI</h3><p>標示為個資的欄位不會送出。文字裡的身分證字號、電話、電子郵件、卡號、車牌與門牌也會自動遮蔽。沒有標示的姓名、生日和銀行帳號認不出來，送出前可以先查看內容。</p></div>
+<div><h3>不把認得出的個資送到公司外</h3><p>只有公司內部的 AI 看得到個資。改接外部服務時，標示為個資的欄位不會送出，文字裡的身分證字號、電話、電子郵件、卡號、車牌與門牌也會自動遮蔽。沒有標示的姓名、生日和銀行帳號認不出來，送出前可以先查看內容。</p></div>
 <div><h3>不回寫核保理賠系統</h3><p>只讀取案件。建議與決定留在本系統。</p></div>
 </div>
 </section>
@@ -142,13 +142,14 @@ footer{background:var(--blue);color:#fff}footer small{color:#fff}footer p{max-wi
 </section>
 
 <footer><h2>也可以直接問條款</h2>
-<p>「條款問答」用聊天的方式查詢今天有效的條款與作業文件，回答會附上來源檔名與頁碼，查不到的內容會說不知道。這裡的內容不會遮蔽個資，也不寫入查核紀錄；處理個案請用案件建議。</p></footer>
+<p>「條款問答」用聊天的方式查詢今天有效的條款與作業文件，回答會附上來源檔名與頁碼，查不到的內容會說不知道。使用外部模型時，個資的遮蔽規則和案件相同。這裡的內容不寫入查核紀錄；處理個案請用案件建議。</p></footer>
 
 <script>
 {
 /* ===== 有新功能完成時，改這三個地方：UPDATED、FEATURES、TODO ===== */
 const UPDATED='2026-12-26';
 const FEATURES=[
+ {date:'2026-12-26',name:'內部與外部模型用不同的個資規則',items:['公司內部的 AI（Ollama、vLLM）可以看到完整案件，外部服務只收到遮蔽後的內容','條款問答和上傳的文件也適用同樣規則；以前改接外部服務時會原樣送出','設定成內部模型，網址卻看不出在公司內時，系統拒絕啟動','不能刪改的查核紀錄仍只存遮蔽後的內容；AI 若把姓名寫成「王先生」之類的簡稱，會認不出來','送給外部服務時，對話和文件裡的姓名、生日與銀行帳號仍認不出來']},
  {date:'2026-12-26',name:'個資分開存放與微調資料匯出',items:['不能刪改的查核紀錄只存遮蔽後的內容，個資原文另外存放','可以設定保存期限，到期自動刪除原文並留下事件；沒有設定就不刪除','匯出人員的決定作為日後微調模型的資料，一律遮蔽，也不含案件編號與人員姓名','這項功能之前的紀錄存的是原文，仍然無法刪除','沒有標示的姓名認不出來，匯出檔使用前要人工抽查']},
  {date:'2026-12-25',name:'網站改用權限較低的資料庫帳號',items:['網站的帳號不能修改或刪除查核紀錄，也不能關掉保護','升級資料庫由另一個步驟用管理帳號執行，網站拿不到那組密碼','已實際演練啟動、備份、還原，再重新設定權限','管理帳號仍能關掉保護，密碼要由少數人保管']},
  {date:'2026-12-25',name:'從核保理賠系統直接開啟案件',items:['對方系統放一個連結，就能打開同一個案件','還沒登入時先登入，再回到那個案件','網址只有案件編號，不含個資與密碼','還沒有連過真正的系統，格式已寫在介接文件']},
@@ -159,7 +160,7 @@ const FEATURES=[
  {date:'2026-12-25',name:'自動備份與還原',items:['每天自動備份，並且每一份都先試還原、核對紀錄筆數，通過才保留','還原前先完整檢查，失敗時現有資料不變；原本的資料會另外保留','已實際演練：整個資料庫刪除後，從備份檔救回帳號、條款與案件建議','備份檔沒有加密，要由管理人員放在安全的位置']},
  {date:'2026-12-25',name:'改版影響清單',items:['新版條款晚了幾天才上傳時，找出這段期間用到舊版的案件','承辦人員看到自己處理過的案件，主管與稽核看到全部','打開案件會說明用了哪一版、應該用哪一版','重新產生建議後才會從清單消失']},
  {date:'2026-12-25',name:'條款改版比對',items:['新增條款版本前，先列出新增、刪除與修改的條文，確認後才存檔','改過的字直接標出來，例如自負額由三千元改為五千元','中間插入一條、後面條號順移時，不會整份都算成修改','已經存在的版本，也可以隨時和前一版比對']},
- {date:'2026-12-25',name:'自動遮蔽個資',items:['案情或補充說明裡的身分證字號、電話、電子郵件、卡號、車牌與門牌，送給 AI 前自動遮蔽','產生建議前，可以查看實際會送出的案件內容','沒有標示的姓名、生日和銀行帳號認不出來，仍要由人員確認','目前只用在案件建議；條款問答的內容不會遮蔽']},
+ {date:'2026-12-25',name:'自動遮蔽個資',items:['案情或補充說明裡的身分證字號、電話、電子郵件、卡號、車牌與門牌，送給 AI 前自動遮蔽','產生建議前，可以查看實際會送出的案件內容','沒有標示的姓名、生日和銀行帳號認不出來，仍要由人員確認','當時只用在案件建議，後來也用在送給外部模型的條款問答']},
  {date:'2026-12-25',name:'成效統計',items:['看 AI 的建議有多少被採納、修改或不採納，核保與理賠分開計算，也可依險種、結論與模型看','列出還沒有人做決定的案件，等最久的排在前面','整理最近不採納的原因，作為改進的依據','採納率不等於正確率；系統刻意不依人員統計，避免大家為了數字照單全收']},
  {date:'2026-12-25',name:'串接核保理賠系統的介面',items:['訂出兩個唯讀介面的格式，可直接交給對方系統實作','每個欄位都要標明是不是個資，漏標就拒絕整個案件','每次讀取都帶上人員帳號，讓對方控管權限與留紀錄','還沒有連過真正的系統，目前使用虛構案件']},
  {date:'2026-12-25',name:'更換 AI 模型與比較',items:['改設定就能換成外部模型，畫面會顯示資料送往哪裡','用 20 件虛構案件比較新舊模型，列出退步的案件','「不該賠卻建議賠」這類嚴重錯誤另外列出']},
@@ -226,15 +227,15 @@ function log(){$('log').innerHTML=[...S.log].reverse().map(r=>`<div><small>${esc
 function roles(){const n=Object.keys(ROLES);btns('roleBtns',n,x=>x===S.role);$('can').innerHTML=CAN.map((t,i)=>`<li class="${ROLES[S.role].includes(i)?'yes':''}">${t}</li>`).join('')}
 function flow(){
  btns('modelBtns',['模型在公司內','改接外部模型'],(n,i)=>!!i===S.ext);
- $('modelNote').textContent=S.ext?'案情、找到的條文與聊天內容會離開公司，送到外部服務。畫面上方會一直顯示「外部模型」。啟用前要先經法遵與資安同意。':'案件、條款、紀錄與 AI 運算都留在公司內。';
+ $('modelNote').textContent=S.ext?'遮蔽後的案情、找到的條文與聊天內容會離開公司，送到外部服務。沒有標示的姓名、生日與銀行帳號認不出來。畫面上方會一直顯示「外部模型」。啟用前要先經法遵與資安同意。':'案件、條款、紀錄與 AI 運算都留在公司內，AI 可以看到完整案件，包含個資。';
  const box=(x,y,w,a,b)=>`<rect x="${x}" y="${y}" width="${w}" height="64" rx="8" fill="var(--paper)" stroke="currentColor" stroke-width="1.5"/><text x="${x+w/2}" y="${y+28}" text-anchor="middle" font-weight="700">${a}</text><text x="${x+w/2}" y="${y+49}" text-anchor="middle" style="font-size:13px;opacity:.8">${b}</text>`;
  const hot='stroke="var(--seal)" stroke-width="3" marker-end="url(#h)"',ar='stroke="currentColor" stroke-width="1.5" marker-end="url(#a)"';
  $('flow').innerHTML=`<svg viewBox="0 0 560 390" role="img" aria-label="${S.ext?'案情與條文離開公司送到外部模型':'所有資料都留在公司內'}"><defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L8 4L0 8Z" fill="currentColor"/></marker><marker id="h" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L8 4L0 8Z" fill="var(--seal)"/></marker></defs>
  <rect x="4" y="4" width="552" height="${S.ext?268:382}" rx="14" fill="var(--tint)"/><text x="20" y="30" font-weight="700">公司內</text>
- ${box(20,48,170,'核保理賠系統','提供案件')}${box(20,184,170,'資料庫','條款各版本與紀錄')}${box(340,112,196,'建議系統','選條款、遮個資、留紀錄')}
+ ${box(20,48,170,'核保理賠系統','提供案件')}${box(20,184,170,'資料庫','條款各版本與紀錄')}${box(340,112,196,'建議系統',S.ext?'選條款、遮個資、留紀錄':'選條款、留紀錄')}
  <path d="M190 80L336 128" ${ar}/><text x="268" y="88" text-anchor="middle">讀取案件</text>
  <path d="M194 216L336 164" ${ar}/><text x="272" y="222" text-anchor="middle">查條款、存紀錄</text>
- <path d="M438 176L438 ${S.ext?312:296}" ${S.ext?hot:ar}/><text x="426" y="${S.ext?296:246}" text-anchor="end" ${S.ext?'style="fill:var(--seal)" font-weight="700"':''}>遮蔽後的案情與條文</text>
+ <path d="M438 176L438 ${S.ext?312:296}" ${S.ext?hot:ar}/><text x="426" y="${S.ext?296:246}" text-anchor="end" ${S.ext?'style="fill:var(--seal)" font-weight="700"':''}>${S.ext?'遮蔽後的':'完整的'}案情與條文</text>
  ${box(340,S.ext?318:302,196,S.ext?'外部模型':'AI 模型',S.ext?'在公司外':'在公司自己的電腦上')}</svg>`;
 }
 function start(d){

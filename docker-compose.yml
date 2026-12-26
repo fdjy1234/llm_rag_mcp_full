@@ -40,12 +40,13 @@ services:
       Ollama__Url: http://host.docker.internal:11434
       Ollama__ChatModel: ${OLLAMA_CHAT_MODEL:-qwen3:30b-a3b}
       Ollama__EmbeddingModel: ${OLLAMA_EMBEDDING_MODEL:-bge-m3}
-      # 換成外部模型：LLM_PROVIDER=openai，並設定網址、模型與金鑰（見 README「更換聊天模型」）
+      # ollama 與 vllm 是內部模型，會收到個資；openai 是外部模型，個資先遮蔽（見 README「更換聊天模型」）
       Llm__Provider: ${LLM_PROVIDER:-ollama}
       Llm__Url: ${LLM_URL:-}
       Llm__Model: ${LLM_MODEL:-}
       Llm__ApiKey: ${LLM_API_KEY:-}
       Llm__OmitTemperature: ${LLM_OMIT_TEMPERATURE:-}
+      Llm__InternalHosts: ${LLM_INTERNAL_HOSTS:-}   # 確定在公司內部的網域名稱，以分號分隔
       # 核保理賠系統；沒設定網址時使用內建的虛構案件（格式見 docs/case-api.md）
       Cases__Url: ${CASES_URL:-}
       Cases__ApiKey: ${CASES_API_KEY:-}

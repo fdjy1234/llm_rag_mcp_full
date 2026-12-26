@@ -40,7 +40,7 @@ public class AdviceService(IDbContextFactory<AppDbContext> dbFactory, ICaseSourc
     public static IReadOnlyList<string> Conclusions(CaseKind kind) => AdvicePrompt.Conclusions(kind);
 
     /// <summary>實際會送給模型的案件內容，讓人員在送出前確認沒有漏掉的個資。</summary>
-    public static string Preview(CaseFile file, string notes) => AdvicePrompt.Case(file, notes.Trim());
+    public static string Preview(CaseFile file, string notes, PersonalDataRule rule) => AdvicePrompt.Case(file, notes.Trim(), rule);
 
     /// <summary>用紀錄裡的案件遮蔽文字：先遮案件標示的個資，再遮有固定格式的。</summary>
     internal static string Mask(string caseJson, string text) =>
@@ -55,13 +55,13 @@ public class AdviceService(IDbContextFactory<AppDbContext> dbFactory, ICaseSourc
         var versions = await SelectVersionsAsync(file, ct);
 
         var (chat, rule) = models.Open(DataKind.Case);
-        // 不遮蔽時該送哪些個資還沒有決定；規則先被放寬時寧可停下來，也不要送出去
-        if (rule != PersonalDataRule.Mask) throw new NotSupportedException("案件個資不遮蔽的做法尚未決定。");
+        var sent = rule == PersonalDataRule.Unchanged;
+        var maskedFile = AdvicePrompt.Masked(file);
         var metadata = chat.GetService(typeof(ChatClientMetadata)) as ChatClientMetadata;
         var record = new AdviceRecord
         {
             Actor = actor.Name, ActorLogin = actor.Login, ActorVerified = actor.Verified, CaseNo = file.CaseNo, CaseKind = file.Kind.ToString(), Line = file.Line, BaseDate = file.BaseDate,
-            CaseJson = JsonSerializer.Serialize(AdvicePrompt.Masked(file), Json), Notes = AdvicePrompt.Mask(file, notes), PersonalDataSeparated = true,
+            CaseJson = JsonSerializer.Serialize(maskedFile, Json), Notes = AdvicePrompt.Mask(file, notes), PersonalDataSeparated = true, PersonalDataSent = sent,
             Original = new() { CaseJson = JsonSerializer.Serialize(file, Json), Notes = notes }, DocumentIds = versions.Select(v => v.Id).ToArray(),
             ModelProvider = Provider(metadata), ModelName = metadata?.DefaultModelId ?? "未知",
             PromptVersion = AdvicePrompt.Version,
@@ -74,8 +74,9 @@ public class AdviceService(IDbContextFactory<AppDbContext> dbFactory, ICaseSourc
             record.SourcesJson = JsonSerializer.Serialize(sources, Json);
             if (sources.Count == 0) throw new AdviceException("在適用的條款版本裡找不到任何段落。");
 
-            var (system, user) = (AdvicePrompt.System(file.Kind), AdvicePrompt.User(file, notes, sources));
-            record.Prompt = system + "\n\n" + user;
+            var (system, user) = (AdvicePrompt.System(file.Kind), AdvicePrompt.User(file, notes, sources, rule));
+            record.Prompt = system + "\n\n" + (sent ? AdvicePrompt.User(maskedFile, record.Notes, sources, rule) : user);
+            if (sent) record.Original.Prompt = system + "\n\n" + user;
             var options = new ChatOptions { Temperature = 0, ResponseFormat = ChatResponseFormat.ForJsonSchema(AdvicePrompt.Schema(file.Kind), "advice") };
             await foreach (var update in chat.GetStreamingResponseAsync([new(ChatRole.System, system), new(ChatRole.User, user)], options, ct))
             {
@@ -83,24 +84,18 @@ public class AdviceService(IDbContextFactory<AppDbContext> dbFactory, ICaseSourc
                 if (!string.IsNullOrEmpty(update.ModelId)) record.ModelName = update.ModelId;   // 以實際回應的模型為準
             }
 
-            var result = Check(file);
-            (record.Status, record.Conclusion, record.ResultJson) = (AdviceStatus.Completed, result.Conclusion, JsonSerializer.Serialize(Check(AdvicePrompt.Masked(file)), Json));
+            var result = AdvicePrompt.Parse(output.ToString(), file, sources.Count);
+            if (file.Kind == CaseKind.Claim && file.ClaimItems is null) result = result with { Confirm = [NoClaimItems, .. result.Confirm] };
+            if (file.Coverage is null) result = result with { Confirm = [NoCoverage, .. result.Confirm] };
+            (record.Status, record.Conclusion, record.ResultJson) = (AdviceStatus.Completed, result.Conclusion, JsonSerializer.Serialize(AdvicePrompt.Masked(result, file), Json));
             record.Original.ResultJson = JsonSerializer.Serialize(result, Json);
-
-            // 結果只有申請項目的名稱來自案件，所以原文與遮蔽版各做一次
-            AdviceResult Check(CaseFile file)
-            {
-                var result = AdvicePrompt.Parse(output.ToString(), file, sources.Count);
-                if (file.Kind == CaseKind.Claim && file.ClaimItems is null) result = result with { Confirm = [NoClaimItems, .. result.Confirm] };
-                if (file.Coverage is null) result = result with { Confirm = [NoCoverage, .. result.Confirm] };
-                return result;
-            }
         }
         catch (Exception ex)
         {
-            Fail(record, ex is OperationCanceledException && ct.IsCancellationRequested ? "產生途中被人員中斷。" : ex.Message);
+            Fail(record, ex is OperationCanceledException && ct.IsCancellationRequested ? "產生途中被人員中斷。" : AdvicePrompt.Mask(file, ex.Message));   // 服務的錯誤訊息可能重複送出的內容
         }
-        record.RawOutput = output.ToString();
+        record.RawOutput = AdvicePrompt.Mask(file, AdvicePrompt.Unescape(output.ToString()));
+        if (record.RawOutput != output.ToString()) record.Original.RawOutput = output.ToString();
         record.DurationMs = (int)clock.ElapsedMilliseconds;
         await SaveAsync(record);
         return WithOriginals(record);
@@ -109,7 +104,8 @@ public class AdviceService(IDbContextFactory<AppDbContext> dbFactory, ICaseSourc
     /// <summary>把遮蔽版換回原文給有權限的人員看；原文已刪除時維持遮蔽版。只改記憶體裡的物件，換過之後不能再存回資料庫。</summary>
     private static AdviceRecord WithOriginals(AdviceRecord record)
     {
-        if (record.Original is { } o) (record.CaseJson, record.Notes, record.ResultJson) = (o.CaseJson, o.Notes, o.ResultJson);
+        if (record.Original is { } o)
+            (record.CaseJson, record.Notes, record.ResultJson, record.Prompt, record.RawOutput) = (o.CaseJson, o.Notes, o.ResultJson, o.Prompt ?? record.Prompt, o.RawOutput ?? record.RawOutput);
         record.Decisions.ForEach(d => WithOriginals(d));
         return record;
     }
@@ -221,6 +217,14 @@ public class AdviceService(IDbContextFactory<AppDbContext> dbFactory, ICaseSourc
     /// <summary>符合條件的紀錄，新到舊；決定也是新到舊。</summary>
     public async Task<IReadOnlyList<AdviceRecord>> ListAsync(AdviceFilter filter, int limit = 200, CancellationToken ct = default)
     {
+        var records = await StoredAsync(filter, limit, ct);
+        records.ForEach(r => WithOriginals(r));
+        return records;
+    }
+
+    /// <summary>資料庫裡存的樣子，還沒有換回原文。</summary>
+    private async Task<List<AdviceRecord>> StoredAsync(AdviceFilter filter, int limit, CancellationToken ct)
+    {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var query = db.AdviceRecords.AsNoTracking();
         if (filter.CaseNo?.Trim() is { Length: > 0 } caseNo) query = query.Where(a => a.CaseNo.Contains(caseNo));
@@ -228,17 +232,15 @@ public class AdviceService(IDbContextFactory<AppDbContext> dbFactory, ICaseSourc
             query = query.Where(a => a.Actor.Contains(actor) || a.ActorLogin == actor || a.Decisions.Any(d => d.Actor.Contains(actor) || d.ActorLogin == actor));
         if (filter.From is { } from) { var start = TaiwanTime.StartOfDayUtc(from); query = query.Where(a => a.CreatedAt >= start); }
         if (filter.To is { } to) { var end = TaiwanTime.StartOfDayUtc(to.AddDays(1)); query = query.Where(a => a.CreatedAt < end); }
-        var records = await query.OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.Id).Take(limit).Include(a => a.Original)
+        return await query.OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.Id).Take(limit).Include(a => a.Original)
             .Include(a => a.Decisions.OrderByDescending(d => d.CreatedAt).ThenByDescending(d => d.Id)).ThenInclude(d => d.Original)
             .ToListAsync(ct);
-        records.ForEach(r => WithOriginals(r));
-        return records;
     }
 
     /// <summary>匯出微調資料並留下系統事件；事件存不進去就不匯出。</summary>
     public async Task<TrainingFile> ExportTrainingAsync(AdviceFilter filter, Actor actor, CancellationToken ct = default)
     {
-        var file = TrainingExport.Write(await ListAsync(filter, int.MaxValue, ct));
+        var file = TrainingExport.Write(await StoredAsync(filter, int.MaxValue, ct));
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         db.SystemEvents.Add(actor.Event("匯出微調資料", $"{file.Count} 筆",
             $"略過 {file.Skipped} 筆；案件 {filter.CaseNo ?? "全部"}，人員 {filter.Actor ?? "全部"}，日期 {filter.From:yyyy-MM-dd} 到 {filter.To:yyyy-MM-dd}"));

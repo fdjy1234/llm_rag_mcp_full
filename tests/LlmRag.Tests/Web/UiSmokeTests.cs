@@ -31,7 +31,7 @@ public class UiSmokeTests(PostgresFixture pg)
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Contains("作業手冊.md", html);
         Assert.Contains("條款問答", html);
-        Assert.Contains("不會遮蔽個資", html);
+        Assert.Contains("內容會原樣送出", html);   // 預設是內部模型
         Assert.Contains("MudBlazor", html);          // 有載入 MudBlazor 的樣式與腳本
     }
 
